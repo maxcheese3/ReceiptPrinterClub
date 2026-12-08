@@ -109,7 +109,8 @@ the printer's status over the same connection the raw jobs use, which holds
 them up.
 
 In `client/.env`, set `PRINTER_NAME` to the queue name. `PRINT_MODE` can stay
-unset, since `escpos` is the default.
+unset, since `escpos` is the default. Don't use `driver` with this printer in
+ESC/POS mode: Star's Windows driver is made for Star Line mode.
 
 ## Star TSP100 series
 

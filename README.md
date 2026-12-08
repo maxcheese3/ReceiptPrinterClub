@@ -54,7 +54,14 @@ DOMAIN=print.yourdomain.com   # if using Caddy with a real domain
 
 ### 2. Start the server
 
+Build the web UI first (needs [Node.js](https://nodejs.org/en/download)). The
+server container serves it from `server/public`, which isn't in the repository:
+
 ```bash
+cd frontend
+npm ci
+npm run build
+cd ..
 docker compose up -d
 ```
 
@@ -135,6 +142,36 @@ restart the service.
 - **Web:** open the web UI, select a printer, type a message
 - **Email:** send to `<printer-id>@your-server` on port 2525
 - **API:** `POST /api/messages` with JSON body
+
+## Updating the server
+
+From the repository folder:
+
+```bash
+git pull
+cd frontend
+npm ci
+npm run build
+cd ..
+docker compose up -d --build server
+```
+
+Print clients keep polling while the server restarts and print anything waiting
+once it's back. Then update each print client: replace its `client/` folder with the new one (keep
+`.env`), run `npm install`, and restart it.
+
+**Updating from a version before 4.0.1:** the server now runs as an
+unprivileged `printbridge` user, but a data volume created by an older version
+belongs to root. The server starts, but pages fail and its log shows
+`SqliteError: attempt to write a readonly database`. Back up the volume, then
+give it to the new user once, in place of the last command above:
+
+```bash
+docker compose build server
+docker compose stop server
+docker compose run --rm --no-deps --user root server chown -R printbridge:printbridge /app/data
+docker compose up -d server
+```
 
 ---
 
@@ -479,8 +516,7 @@ receiptprinterclub/
     ├── scripts/build-emoji-glyphs.js # Regenerates emoji-glyphs.json (dev only)
     ├── scripts/star-memory-switch.js # Sets a Star printer's memory switch (setup only)
     ├── print-raw.ps1                # Windows: raw ESC/POS to the spooler
-    ├── print-text.ps1               # Windows driver mode: text via GDI
-    ├── print-image.ps1              # Windows driver mode: images via GDI
+    ├── print-text.ps1               # Windows driver mode: a receipt via GDI
     ├── install-service.js           # Windows / macOS / Linux service installer
     ├── Dockerfile
     ├── .env.example

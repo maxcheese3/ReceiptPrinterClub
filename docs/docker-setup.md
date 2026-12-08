@@ -103,9 +103,9 @@ This is real friction that most people don't want for a receipt printer.
 
 **The simpler recommendation for Windows:** don't run the client in Docker on
 Windows at all. Run it natively — `npm install && node client.js`, or install
-it as a Windows service with `node install-service.js` — which uses the
-existing Windows print-spooler path (`print-text.ps1` / `print-image.ps1`) and
-talks to your printer exactly like any other Windows application. No VM, no
+it as a Windows service with `node install-service.js` — which sends each
+receipt through the Windows print spooler (`print-raw.ps1`) and talks to your
+printer exactly like any other Windows application. No VM, no
 USB passthrough, no WSL2 involved.
 
 If you specifically want the Docker workflow, the cleanest way to get it on

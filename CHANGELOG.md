@@ -18,6 +18,10 @@ Versions correspond to feature branches merged into the refactor lineage.
 ### Fixed
 
 - **Paper width options on the Register page** showed each option's name under its radio button instead of beside it.
+- **Windows driver mode** (`PRINT_MODE=driver`) — a receipt is now one print job, so the driver cuts once at the end. It used to send the text and each picture as separate jobs, and the driver cut after each one. Text sits on a fixed character grid, stretched to the printer font's height, so sizes match ESC/POS and columns line up. Header boxes and dividers print as unbroken lines, and underlines continue under spaces. `print-text.ps1` now draws pictures too, and `print-image.ps1` is removed. Tested on a Star TSP654II in Star Line mode.
+- **Updating from before 4.0.1 wasn't documented.** Since 4.0.1 the server runs as a `printbridge` user, so a data volume created by an older version, which belongs to root, fails with `SqliteError: attempt to write a readonly database`. The README's new **Updating the server** section has the one-time `chown`.
+- **Quick Start didn't build the web UI.** `server/public` isn't in the repository, so the README now builds the frontend before `docker compose up`.
+- **`docs/docker-setup.md`** named the Windows GDI scripts as the client's normal print path; it's `print-raw.ps1`.
 
 ### Changed
 

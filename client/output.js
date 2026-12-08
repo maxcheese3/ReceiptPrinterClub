@@ -29,7 +29,6 @@ const DOTS_PER_INCH = 203;
 
 const PS_RAW   = path.join(__dirname, "print-raw.ps1");
 const PS_TEXT  = path.join(__dirname, "print-text.ps1");
-const PS_IMAGE = path.join(__dirname, "print-image.ps1");
 
 function config() {
   const mode = (process.env.PRINT_MODE || "escpos").toLowerCase();
@@ -203,32 +202,44 @@ async function cupsDriver(model, { widthDots, tempDir }) {
   }
 }
 
-// Windows GDI: print-text.ps1 draws each line in Lucida Console at a point
-// size chosen so `cols` characters fill the width (Lucida's advance is 0.6em).
+// Windows GDI: the whole receipt is one print-text.ps1 job, so the driver cuts
+// once at the end, as with ESC/POS. Each line is drawn in Lucida Console at a
+// point size chosen so `cols` characters fill the width (Lucida's advance is
+// 0.6em), stretched to the printer font's character height; pictures are drawn
+// in place at the printer's width.
 async function windowsDriver(model, { widthDots, tempDir }) {
   const c = config();
   const nameArgs = c.printerName ? ["-PrinterName", c.printerName] : [];
+  const toPt = (dots) => +(dots / DOTS_PER_INCH * 72).toFixed(2);
   const widthPt = widthDots / DOTS_PER_INCH * 72;
 
-  for (const job of driverJobs(model)) {
-    if (job.type === "text") {
-      const lines = job.lines.map((l) => l.type === "gap" ? {
-        pt: 1,
-        lh: +(l.dots / DOTS_PER_INCH * 72).toFixed(2),
-        invert: false,
-        spans: [],
-      } : ({
-        pt: +(widthPt / (colsFor(widthDots, l.size) * 0.6)).toFixed(2),
-        lh: +(lineSpacing(l.size, l.tight) / DOTS_PER_INCH * 72).toFixed(2),
-        invert: l.invert,
-        spans: l.spans.map((s) => ({ t: spanText(s, true), b: s.bold, u: s.underline })),
-      }));
-      await runPowerShell(PS_TEXT, nameArgs, JSON.stringify({ lines }));
-    } else {
-      const img = await blockImage(job, widthDots);
-      await withTempFile(tempDir, "bmp", await img.getBufferAsync(Jimp.MIME_BMP),
-        (file) => runPowerShell(PS_IMAGE, ["-ImagePath", file, ...nameArgs]));
+  const files = [];
+  try {
+    const lines = [];
+    for (const block of model) {
+      if (block.type === "gap") {
+        lines.push({ pt: 1, lh: toPt(block.dots), invert: false, spans: [] });
+      } else if (block.type === "line") {
+        const cellW = widthPt / colsFor(widthDots, block.size);
+        lines.push({
+          pt: +(cellW / 0.6).toFixed(2),
+          cw: +cellW.toFixed(3),
+          lh: toPt(lineSpacing(block.size, block.tight)),
+          ch: toPt(block.size.cellH),
+          invert: block.invert,
+          spans: block.spans.map((s) => ({ t: spanText(s, true), b: s.bold, u: s.underline, e: !!s.emoji })),
+        });
+      } else {
+        const img = await blockImage(block, widthDots);
+        const file = tempFile(tempDir, "bmp");
+        fs.writeFileSync(file, await img.getBufferAsync(Jimp.MIME_BMP));
+        files.push(file);
+        lines.push({ img: file, w: toPt(widthDots), h: toPt(img.getHeight()) });
+      }
     }
+    await runPowerShell(PS_TEXT, nameArgs, JSON.stringify({ lines }));
+  } finally {
+    for (const file of files) { try { fs.unlinkSync(file); } catch {} }
   }
 }
 
