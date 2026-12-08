@@ -1,5 +1,8 @@
 # Linux / macOS Client Setup
 
+For a print client on your own machine. (The server host's client updates
+with the server: see [README → Updating](../README.md#updating).)
+
 The client sends the same ESC/POS commands on every platform. The only thing
 that differs between setups is **where the printer is**, which you set in
 `client/.env`. Characters per line and emoji style are set on the website's
@@ -11,8 +14,11 @@ ESC/POS mode, are in [printer-setup.md](printer-setup.md).
 | USB, plugged into this machine | `PRINTER_DEVICE=/dev/usb/lp0` |
 | Bluetooth | `PRINTER_DEVICE=/dev/rfcomm0` |
 | USB/serial on macOS | `PRINTER_DEVICE=/dev/cu.usbserial-XXXX` |
-| Network / wifi, or anything already in CUPS | `PRINTER_NAME=queue-name` |
+| Network / wifi printer, printed to directly | `PRINTER_HOST=192.168.1.50` |
+| Anything already in CUPS | `PRINTER_NAME=queue-name` |
 | A printer that ignores ESC/POS (e.g. Star TSP100) | `PRINTER_NAME=queue-name` + `PRINT_MODE=driver` |
+
+Set only one of `PRINTER_DEVICE`, `PRINTER_HOST` and `PRINTER_NAME`.
 
 ## Option A — Device file (USB or Bluetooth)
 
@@ -98,22 +104,47 @@ PRINT_MODE=driver
 Line breaks and sizes match the ESC/POS output. Bold, underline and banners
 don't show, and emoji print as text stand-ins (`<3`, `:D`).
 
+## Option D — Network printer, directly (Ethernet / wifi)
+
+Most network receipt printers accept raw ESC/POS on TCP port 9100, so the
+client can send straight to them, with no CUPS queue or driver:
+
+```env
+SERVER_URL=https://print.yourdomain.com
+API_KEY=your-api-key-here
+PRINTER_HOST=192.168.1.50   # the printer's IP address or hostname
+# PRINTER_PORT=9100         # only if your printer uses another port
+```
+
+Give the printer a fixed address (a DHCP reservation on your router), or the
+client loses it when the address changes. If the printer is off or
+unreachable, messages wait on the server and print once it's back. Star
+printers need ESC/POS mode switched on first: see
+[printer-setup.md](printer-setup.md).
+
 ## Install & run
 
-Node.js 18 or newer:
+Install Node.js 24 (LTS). On Debian / Ubuntu:
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo bash -
 sudo apt install nodejs
 ```
 
+Get the client from the `stable` branch, which only moves to a release after
+it has run on the main server:
+
 ```bash
-cd client/
+git clone -b stable https://github.com/maxcheese3/ReceiptPrinterClub.git
+cd ReceiptPrinterClub/client
 npm install
 cp .env.example .env
 nano .env
 node client.js
 ```
+
+If you already have a copy, run `git switch stable` and `git pull` in it
+instead of cloning.
 
 ## Check it with a test page
 
@@ -179,3 +210,18 @@ launchctl unload ~/Library/LaunchAgents/com.printbridge.client.plist && \
 If you installed the service with an older version, run `node install-service.js`
 again: older versions copied `.env` values into the service, which would keep
 overriding your `.env`.
+
+## Updating
+
+New releases arrive on the `stable` branch (each is also tagged, e.g.
+`v4.2.0`). In the repository folder:
+
+```bash
+git pull
+cd client
+npm install
+```
+
+Then restart the client, or the service as shown above. Your `.env` and
+`archive/` are not in git, so they're left alone. To go back to an earlier
+release, `git switch --detach v4.2.0` (or another tag) and do the same.

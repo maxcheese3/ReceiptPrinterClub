@@ -146,7 +146,10 @@ restart the service.
 
 ## Updating
 
-### The server
+The server host runs `main` and updates with `scripts\deploy.ps1`; members'
+print clients run `stable` and update with `git pull`.
+
+### Server host
 
 From the repository folder:
 
@@ -162,8 +165,8 @@ back.
 **On a Windows host**, `scripts\deploy.ps1` does the same with a safety net: it
 keeps the running image as `:previous`, takes an integrity-checked database
 snapshot (in `..\backups\predeploy_<time>\`) before switching over, waits for
-the new version to be healthy, and then updates the Docker print client in
-`client\`, if there is one:
+the new version to be healthy, and then updates the host's own Docker print
+client in `client\`, if there is one:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -HealthUrl https://your-server/health
@@ -188,10 +191,11 @@ docker compose run --rm --no-deps --user root server chown -R printbridge:printb
 docker compose up -d server
 ```
 
-### Print clients
+### Members' print clients
 
 Clients follow the **`stable`** branch, which only moves to a release after it
 has run well on the main server (each release is also tagged, e.g. `v4.2.0`).
+The server host's own client isn't updated this way: `deploy.ps1` does it.
 
 - **Docker** (any OS): in the repository folder, `git pull`, then in `client/`
   `docker compose up -d --build`. Your `client/docker-compose.yml` and `.env`
@@ -201,6 +205,8 @@ has run well on the main server (each release is also tagged, e.g. `v4.2.0`).
   files over the old ones), `npm install`, and restart the client. Don't
   delete the old `client/` folder first: on Windows it holds the service's
   files (`daemon/`), and by default your message archive (`archive/`).
+- **Going back** to an earlier release: `git switch --detach v4.2.0` (or
+  another tag), then the same steps.
 
 Server owners publish a release to `stable` with `scripts\promote.ps1`, after
 it has run well with `scripts\deploy.ps1`; see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -506,11 +512,16 @@ Caddy obtains a free TLS cert from Let's Encrypt automatically.
 
 ```
 receiptprinterclub/
+├── AGENTS.md                        # Rules for AI coding agents (OpenCode, Claude Code via CLAUDE.md)
+├── CLAUDE.md                        # Imports AGENTS.md for Claude Code
+├── CONTRIBUTING.md                  # Development workflow, versioning, releasing
+├── CHANGELOG.md
 ├── .env.example
 ├── .dockerignore                    # Build context allowlist for server/Dockerfile
 ├── docker-compose.yml               # Production: server + Cloudflare Tunnel
 ├── docker-compose.dev.yml           # Dev stacks (make start / start-local)
 ├── docker-compose.local.yml
+├── Makefile                         # Shortcuts for the dev stacks (optional)
 ├── Caddyfile
 ├── scripts/
 │   ├── deploy.ps1                   # Windows host: deploy / roll back server + Docker client
@@ -581,6 +592,15 @@ receiptprinterclub/
     ├── .env.example
     └── package.json
 ```
+
+---
+
+## Contributing
+
+Changes are made on a branch in a worktree, merged into `main`, deployed to
+the server host, then promoted to `stable` for members. See
+[CONTRIBUTING.md](CONTRIBUTING.md); AI coding agents follow
+[AGENTS.md](AGENTS.md).
 
 ---
 
