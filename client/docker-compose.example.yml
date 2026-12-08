@@ -1,7 +1,19 @@
-# Copy to docker-compose.yml, uncomment the section for your setup, and run:
+# PrintBridge print client in Docker.
+#
+#   cp docker-compose.example.yml docker-compose.yml
+#   cp .env.example .env     # SERVER_URL, API_KEY, TZ, and where the printer is
 #   docker compose up -d --build
 #
-# Prerequisites either way: cp .env.example .env  and fill it in.
+# Update later with:  git pull  then  docker compose up -d --build
+#
+# Your docker-compose.yml and .env are yours (git ignores them). Keep this
+# folder's name and don't add a `name:` line: the compose project, and with
+# it the archive volume, is named after the folder.
+#
+# Pick how the container reaches the printer (details below):
+#   A. USB or Bluetooth on this machine  → PRINTER_DEVICE + the `devices:` block
+#   B. A CUPS queue on another machine   → PRINTER_NAME + CUPS_SERVER in .env
+#   C. A network printer (Ethernet/wifi) → PRINTER_HOST in .env
 
 services:
   printbridge-client:
@@ -10,27 +22,43 @@ services:
     # image: yourorg/printbridge-client:latest
     restart: unless-stopped
     env_file: .env
+    # Passes `docker compose stop` on to the client, which finishes the
+    # receipt it's printing and hands the rest back to the server.
+    init: true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       # Persists print history across container restarts/rebuilds.
       - printbridge-archive:/app/archive
 
     # ── Scenario A: printer connected by USB to THIS machine ──────────────────
-    # Requires PRINTER_DEVICE=/dev/usb/lp0 (or similar) in your .env.
+    # Uncomment both blocks, and set PRINTER_DEVICE=/dev/usb/lp0 (or similar)
+    # in your .env.
     # A Bluetooth printer bound with `rfcomm bind` works the same way: pass
     # /dev/rfcomm0 through instead and set PRINTER_DEVICE=/dev/rfcomm0.
     # Find the host group that owns the device with: getent group lp
     # (commonly GID 20 on Debian/Ubuntu — check yours, it does vary)
-    devices:
-      - "/dev/usb/lp0:/dev/usb/lp0"
-    group_add:
-      - "20"   # replace with your host's `lp` (or matching) group GID
+    # devices:
+    #   - "/dev/usb/lp0:/dev/usb/lp0"
+    # group_add:
+    #   - "20"   # replace with your host's `lp` (or matching) group GID
 
     # ── Scenario B: printer reachable through a CUPS server on the network ───
-    # No `devices:`/`group_add:` needed — comment out the block above and set
-    # in your .env instead:
+    # Nothing to add here. Set in your .env instead:
     #   PRINTER_NAME=your-cups-printer-name
     #   CUPS_SERVER=cups-host.local        # or an IP address
     # (CUPS_SERVER is read automatically by the `lp` CLI inside the container)
+
+    # ── Scenario C: network printer (Ethernet/wifi, raw port 9100) ───────────
+    # Nothing to add here. Set in your .env instead:
+    #   PRINTER_HOST=192.168.1.50          # the printer's IP address
+    # Give the printer a DHCP reservation on your router so its address
+    # doesn't change. Works the same on Docker Desktop for Windows and macOS,
+    # with no USB passthrough or WSL setup.
 
 volumes:
   printbridge-archive:

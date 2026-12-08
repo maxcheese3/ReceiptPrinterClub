@@ -1,18 +1,21 @@
 # PrintBridge Client — container image
 #
 # Pure JavaScript — no native dependencies. Includes cups-client (`lp`) so a
-# CUPS queue works as well as a raw device.
+# CUPS queue works as well as a raw device or a network printer.
 #
 #   docker build -t printbridge-client .
+#
+# Usually run with docker compose: see docker-compose.example.yml.
 
-FROM node:20-alpine
+FROM node:24-alpine
 
 # cups-client provides `lp`/`lpstat`, used when PRINTER_NAME is set instead of
-# PRINTER_DEVICE. It's a couple hundred KB, so it's always included.
+# PRINTER_DEVICE / PRINTER_HOST. It's a couple hundred KB, so it's always included.
 RUN apk add --no-cache cups-client tzdata
 
 WORKDIR /app
 
+# node-windows is an optional dependency (Windows service installer only).
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev --omit=optional \
   && npm cache clean --force
@@ -35,5 +38,11 @@ ENV NODE_ENV=production
 # with group IDs (fine for a single-purpose printer box).
 RUN chown -R node:node /app
 USER node
+
+# Healthy while the client is running and the server answers its polls: the
+# client touches $TEMP_DIR/heartbeat each time. (A printer that's switched
+# off doesn't make it unhealthy — its messages just wait on the server.)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD test -n "$(find "$TEMP_DIR/heartbeat" -mmin -2 2>/dev/null)" || exit 1
 
 CMD ["node", "client.js"]
