@@ -475,12 +475,18 @@ router.patch("/:id", (req, res) => {
   if (!msg) return res.status(404).json({ error: "Message not found" });
   if (msg.printer_id !== printer.id) return res.status(403).json({ error: "Forbidden" });
 
-  const { status, error } = req.body;
-  if (!["printed", "failed"].includes(status)) {
-    return res.status(400).json({ error: "status must be 'printed' or 'failed'" });
+  const { status, error } = req.body || {};
+  if (!["printed", "failed", "pending"].includes(status)) {
+    return res.status(400).json({ error: "status must be 'printed', 'failed' or 'pending'" });
+  }
+  // 'pending' hands a message back unprinted — the printer was unreachable,
+  // or the client is shutting down mid-batch — so the next poll delivers it
+  // again. Only a message currently out for printing can be handed back.
+  if (status === "pending" && msg.status !== "printing") {
+    return res.status(409).json({ error: `Message is '${msg.status}', not 'printing'` });
   }
 
-  db.setMessageStatus(msg.id, status, error || null);
+  db.setMessageStatus(msg.id, status, status === "pending" ? null : (error || null));
   return res.json({ success: true });
 });
 

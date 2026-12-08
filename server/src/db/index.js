@@ -20,6 +20,13 @@ function getDb() {
   return db;
 }
 
+// Called once on shutdown. The closed handle is kept (not reset to null) so a
+// late caller gets "database connection is not open" instead of getDb()
+// quietly reopening the database while the process is exiting.
+function closeDb() {
+  if (db && db.open) db.close();
+}
+
 function initSchema() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS printers (
@@ -596,7 +603,8 @@ function getRecentActivity(printer_id, { limit = 10, offset = 0 } = {}) {
 }
 
 module.exports = {
-  getDb,
+  DATA_DIR, DB_PATH,
+  getDb, closeDb,
   listPrinters, printerInfo, getPrinterById, getPrinterByApiKey,
   createPrinter, updatePrinterLastSeen, deactivatePrinter, setPrinterPaused,
   createMessage, getMessageById, getPendingMessages, hasPendingTestPage,
