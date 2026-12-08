@@ -7,6 +7,12 @@ Versions correspond to feature branches merged into the refactor lineage.
 
 ---
 
+## [4.2.1] - 2026-12-08 — `fix/ios-send-scroll`
+
+### Fixed
+
+- **Send page crept upward on iPhone** — typing in the message box scrolled the page a little with every keystroke in iOS Safari. The box now measures its text without shrinking itself, resizes once per change instead of three times, and no longer sits a border's width shorter than its text. It also resizes straight away when Wrap or the Text / ASCII Art tab changes, instead of on the next keystroke.
+
 ## [4.2.0] - 2026-12-08 — `feat/docker-deployment`
 
 ### Added

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import PrinterMultiSelect from '../components/PrinterMultiSelect';
 import { loadSavedIds, saveIds } from '../lib/printers';
@@ -131,6 +131,7 @@ export default function SendMessageV2() {
   });
   const [cursorLineLen, setCursorLineLen] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const mirrorRef = useRef<HTMLTextAreaElement>(null);
 
   // Advanced toggle
   const [showAdvanced, setShowAdvanced] = useState(() =>
@@ -175,16 +176,25 @@ export default function SendMessageV2() {
 
   const TEXTAREA_MAX_HEIGHT = 320;
 
+  // Size the message box to its text. The text is measured in a hidden copy so
+  // the real box never collapses mid-keystroke: shrinking it to height:auto to
+  // measure made the page shorter for an instant, and iOS Safari scrolled the
+  // page on every keystroke.
   function autoResize() {
     const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
-    ta.style.overflowY = ta.scrollHeight > TEXTAREA_MAX_HEIGHT ? 'auto' : 'hidden';
+    const mirror = mirrorRef.current;
+    if (!ta || !mirror) return;
+    const cs = getComputedStyle(ta);
+    const needed = mirror.scrollHeight
+      + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const next = Math.min(needed, TEXTAREA_MAX_HEIGHT) + 'px';
+    if (ta.style.height !== next) ta.style.height = next;
+    ta.style.overflowY = needed > TEXTAREA_MAX_HEIGHT ? 'auto' : 'hidden';
   }
 
-  // Re-run auto-resize whenever body changes (handles programmatic clears after send)
-  useEffect(() => { autoResize(); }, [body]);
+  // Once per change, before paint. Also covers the clear after a send, and
+  // Wrap / tab changes, which change how the text wraps.
+  useLayoutEffect(autoResize, [body, wordWrap, activeTab]);
 
   // The toggle is hidden when logged out, so a stale "on" value would be an
   // invisible setting that silently changes behaviour the moment you log back
@@ -602,9 +612,21 @@ export default function SendMessageV2() {
               // Previews alignment on the Text tab; ASCII art stays left so it's editable.
               style={{ fontSize: '16px', textAlign: activeTab === 'text' ? align : 'left' }}
               value={body}
-              onChange={(e) => { setBody(e.target.value); updateCursorStats(); autoResize(); }}
-              onKeyUp={() => { updateCursorStats(); autoResize(); }}
+              onChange={(e) => { setBody(e.target.value); updateCursorStats(); }}
+              onKeyUp={updateCursorStats}
               onClick={updateCursorStats}
+            />
+            {/* Hidden copy of the box, used only to measure the text's height
+                (see autoResize). Same width, font, padding and wrap mode. */}
+            <textarea
+              ref={mirrorRef}
+              aria-hidden="true"
+              tabIndex={-1}
+              readOnly
+              spellCheck={false}
+              className={`send-v2-textarea-mirror${wordWrap ? ' word-wrap-on' : ''}`}
+              style={{ fontSize: '16px' }}
+              value={body}
             />
             <div className="send-v2-char-bar">
               {activeTab === 'ascii' && (
