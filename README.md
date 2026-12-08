@@ -54,7 +54,14 @@ DOMAIN=print.yourdomain.com   # if using Caddy with a real domain
 
 ### 2. Start the server
 
+Build the web UI first (needs [Node.js](https://nodejs.org/en/download)). The
+server container serves it from `server/public`, which isn't in the repository:
+
 ```bash
+cd frontend
+npm ci
+npm run build
+cd ..
 docker compose up -d
 ```
 
@@ -82,6 +89,8 @@ somewhere safe, it's shown only once.
 
 These steps are for Windows. For macOS, Linux, Raspberry Pi, or Docker, see
 [docs/linux-setup.md](docs/linux-setup.md) and [docs/docker-setup.md](docs/docker-setup.md).
+Some printers, including Star's, and network printers on Windows need a
+setting changed before they print: see [docs/printer-setup.md](docs/printer-setup.md).
 
 You will need [Node.js](https://nodejs.org/en/download) installed on the machine with the printer.
 
@@ -134,6 +143,36 @@ restart the service.
 - **Email:** send to `<printer-id>@your-server` on port 2525
 - **API:** `POST /api/messages` with JSON body
 
+## Updating the server
+
+From the repository folder:
+
+```bash
+git pull
+cd frontend
+npm ci
+npm run build
+cd ..
+docker compose up -d --build server
+```
+
+Print clients keep polling while the server restarts and print anything waiting
+once it's back. Then update each print client: replace its `client/` folder with the new one (keep
+`.env`), run `npm install`, and restart it.
+
+**Updating from a version before 4.0.1:** the server now runs as an
+unprivileged `printbridge` user, but a data volume created by an older version
+belongs to root. The server starts, but pages fail and its log shows
+`SqliteError: attempt to write a readonly database`. Back up the volume, then
+give it to the new user once, in place of the last command above:
+
+```bash
+docker compose build server
+docker compose stop server
+docker compose run --rm --no-deps --user root server chown -R printbridge:printbridge /app/data
+docker compose up -d server
+```
+
 ---
 
 ## Printing
@@ -181,8 +220,23 @@ emoji per message. Printers without that feature can switch to text stand-ins
 (`<3`, `:D`) on the My Printer page.
 A message of just 1 to 3 emoji prints at X-Large, whatever size was picked.
 
+**Images** print on a receipt of their own, after the text, with a cut
+between them. A message that's only an image prints its From/Time block, a
+cut, then the image. Set Images to **Same receipt** on the My Printer page to
+print text and image together with one cut. Separate receipts need print
+client 4.1.0 or later; older clients always print them together.
+
+**Pausing.** Set **Printing** to **Paused** under Printer Management on the
+My Printer page to stop printing without turning the client off. People can
+still send; messages wait on the server and the printer shows as offline. When
+you switch back to **On**, everything waiting prints in order. **Status:
+Inactive** is different: the printer leaves the directory and new messages are
+turned away.
+
 **Printers that ignore ESC/POS** (e.g. Star TSP100) can set `PRINT_MODE=driver`
-in the client's `.env` to print through the OS driver instead.
+in the client's `.env` to print through the OS driver instead. Some printers
+only need a setting changed to print ESC/POS, such as Star's TSP650II: see
+[docs/printer-setup.md](docs/printer-setup.md).
 
 ---
 
@@ -194,7 +248,7 @@ in the client's `.env` to print through the OS driver instead.
 | `/register` | Register a new printer |
 | `/docs` | REST API documentation |
 | `/myprinter/login` | Printer owner login (API key) |
-| `/myprinter` | Printer settings: characters per line, emoji style, test page |
+| `/myprinter` | Printer settings: characters per line, emoji style, images on the same or a separate receipt, test page |
 | `/myprinter/message-history` | Per-printer message history: All, Received, Sent and Threads tabs, refreshing every 15s |
 | `/myprinter/subscriptions` | RSS/Atom feed subscriptions |
 | `/admin/login` | Super admin login |
@@ -348,8 +402,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ### Client (`.env`)
 
-Characters per line and emoji style are **not** client settings — they're on
-the My Printer page and reach the client with every poll.
+Characters per line, emoji style and images on a separate receipt are **not**
+client settings — they're on the My Printer page and reach the client with
+every poll.
 
 | Variable          | Default                     | Description                       |
 |-------------------|-----------------------------|-----------------------------------|
@@ -403,6 +458,11 @@ receiptprinterclub/
 ├── .env.example
 ├── docker-compose.yml
 ├── Caddyfile
+├── docs/                            # Setup guides
+│   ├── printer-setup.md             # Printer settings: ESC/POS mode, width, Windows queues
+│   ├── linux-setup.md               # Client on Linux, macOS, Raspberry Pi
+│   ├── docker-setup.md              # Client in Docker
+│   └── going-public.md              # Exposing the server to the internet
 ├── frontend/                        # React + TypeScript SPA (Vite)
 │   ├── public/                      # Copied as-is into the build: home-screen icons, manifest.webmanifest
 │   ├── icons/app-icon.svg           # Icon source; scripts/build-icons.sh renders it into public/
@@ -432,7 +492,7 @@ receiptprinterclub/
 │   ├── src/
 │   │   ├── index.js                 # Express entry point
 │   │   ├── db/index.js              # SQLite access layer
-│   │   ├── lib/printerWidth.js      # Printer width + emoji mode validation
+│   │   ├── lib/printerWidth.js      # Printer width, emoji mode + image cut validation
 │   │   ├── lib/urlSafety.js         # SSRF guard for server-side fetches
 │   │   ├── middleware/
 │   │   │   ├── rateLimiter.js
@@ -454,9 +514,9 @@ receiptprinterclub/
     ├── output.js                    # Device / CUPS / Windows spooler; driver fallback
     ├── emoji-glyphs.json            # Pre-rendered emoji bitmaps (Noto Emoji, OFL)
     ├── scripts/build-emoji-glyphs.js # Regenerates emoji-glyphs.json (dev only)
+    ├── scripts/star-memory-switch.js # Sets a Star printer's memory switch (setup only)
     ├── print-raw.ps1                # Windows: raw ESC/POS to the spooler
-    ├── print-text.ps1               # Windows driver mode: text via GDI
-    ├── print-image.ps1              # Windows driver mode: images via GDI
+    ├── print-text.ps1               # Windows driver mode: a receipt via GDI
     ├── install-service.js           # Windows / macOS / Linux service installer
     ├── Dockerfile
     ├── .env.example
