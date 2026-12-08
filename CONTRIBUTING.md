@@ -4,53 +4,30 @@
 
 - [Docker](https://www.docker.com/) (with Compose v2)
 - Node.js 24 (only needed if running Vite or the client outside Docker; the images use `node:24-alpine`)
-- `make` is optional: every target in the `Makefile` is a `docker compose`
-  command, listed below for machines without it (such as the Windows server host)
 
-AI coding agents follow [AGENTS.md](AGENTS.md), which has the same workflow
-as this guide in rule form. OpenCode reads it directly, and Claude Code reads
-it through `CLAUDE.md`. When you change the workflow, update both files.
+AI coding agents follow [AGENTS.md](AGENTS.md), the same process in short form.
 
 ---
 
 ## Workflow
 
-Every change goes through its own branch, worked on in its own folder:
-
-1. **Create a worktree** next to your checkout:
+1. **Make a worktree** for your branch, next to the repository, and work there:
    ```bash
    git worktree add ../rpc-<name> -b fix/<name> main
    ```
-   Open `../rpc-<name>` in your editor (a new VS Code window) and do all
-   editing, building and testing there. A worktree has no `.env` (untracked
-   files aren't shared): copy `.env.example` to `.env` there.
-2. **Develop and test** with a dev stack (see [Quick Start](#quick-start)).
-3. **Get it ready to merge**: merge `main` into the branch, resolve any
-   conflicts there, then set the version as the branch's last commit (see
-   [Versioning](#versioning)).
-4. **Merge** into `main` with a merge commit, and push:
+2. **Test** with a dev stack (see [Quick Start](#quick-start)).
+3. **Get it ready**: merge `main` into the branch, and bump the version if the
+   change is user-facing (see [Versioning](#versioning)).
+4. **Merge** on the server host, then push:
    ```bash
    git merge --no-ff fix/<name>
    git push origin main
    ```
-   (or merge a pull request on GitHub).
-5. **Release** it: deploy, then promote (see [Releasing](#releasing)).
-6. **Remove the worktree**: `git worktree remove ../rpc-<name>`, then
-   `git branch -d fix/<name>`.
+5. **Release**: deploy, then promote (see [Releasing](#releasing)).
+6. **Clean up**: `git worktree remove ../rpc-<name>`
 
-### On the server host
-
-The production server is deployed from a checkout that must stay on a clean
-`main`: `scripts/deploy.ps1` refuses to deploy otherwise. Since 4.2.0 the
-server no longer reads anything from that folder while it runs, but switching
-branches or leaving edits there blocks the next deploy, and it moves the
-files out from under anyone else working there. So on that machine:
-
-- The checkout the `receiptprinterclub` stack runs from (`docker compose ls`
-  shows its path) stays on `main`. It's where you merge (step 4) and deploy.
-- Everything else happens in a worktree beside it, even if VS Code is open on
-  the production checkout. The dev stacks use their own container names and
-  ports, so they can run there next to production.
+On the server host, the repository folder the server runs from stays on a
+clean `main`: it's only for merging and deploying, never for editing.
 
 ---
 
@@ -64,7 +41,7 @@ Runs the Vite dev server and proxies API calls to the production server defined 
 
 ```bash
 cp .env.example .env   # set VITE_API_TARGET=https://your-prod-server
-make start             # or: docker compose -f docker-compose.dev.yml up -d
+make start
 ```
 
 ### Frontend against a local server
@@ -72,7 +49,7 @@ make start             # or: docker compose -f docker-compose.dev.yml up -d
 Runs the full stack locally. `VITE_API_TARGET` is hardcoded to the local server — `.env` is ignored for that variable.
 
 ```bash
-make start-local       # or: docker compose -f docker-compose.local.yml up -d
+make start-local
 ```
 
 The admin password defaults to `localpassword`. Override it by setting `LOCAL_ADMIN_PASSWORD` in `.env`.
@@ -80,50 +57,42 @@ The admin password defaults to `localpassword`. Override it by setting `LOCAL_AD
 The frontend is available at **http://localhost:8008** with hot-reload enabled.
 The local server API is directly accessible at **http://localhost:3000**.
 
-Only one dev stack can run on a machine at a time, from whichever worktree:
-both stacks use port 8008 and fixed container names. Each worktree gets its
-own data volumes, so a new worktree starts with an empty local database.
+No `make` (e.g. on Windows)? Each target is a `docker compose` command:
+`make start` is `docker compose -f docker-compose.dev.yml up -d`,
+`make start-local` is `docker compose -f docker-compose.local.yml up -d`, and
+the rest are in the [Makefile](Makefile).
 
 ---
 
 ## Common Commands
 
-Without `make`, run the `docker compose` command in the second column.
-
 ### Dev stack (frontend → production API)
 
-`D` = `docker compose -f docker-compose.dev.yml`
-
-| Command | Without make | What it does |
-|---------|--------------|-------------|
-| `make start` | `D up -d` | Start the full dev stack |
-| `make stop` | `D down` | Stop and remove containers |
-| `make restart` | `D down`, then `D up -d` | Stop then start |
-| `make build-frontend` | `D build frontend` | Rebuild the frontend container image |
-| `make deploy-frontend` | `D up --build --force-recreate -d frontend` | Rebuild and force-recreate the frontend container |
-| `make build-server` | `D build server` | Rebuild the server container image |
-| `make deploy-server` | `D up --build --force-recreate -d server` | Rebuild and force-recreate the server container |
-| `make logs` | `D logs -f` | Tail all container logs |
-| `make logs-frontend` | `D logs -f frontend` | Tail frontend container logs |
-| `make logs-server` | `D logs -f server` | Tail server container logs |
-
-The `deploy-*` targets act on the dev stack only. Production is deployed with
-`scripts/deploy.ps1` (see [Releasing](#releasing)).
+| Command | What it does |
+|---------|-------------|
+| `make start` | Start the full dev stack |
+| `make stop` | Stop and remove containers |
+| `make restart` | Stop then start |
+| `make build-frontend` | Rebuild the frontend container image |
+| `make deploy-frontend` | Rebuild and force-recreate the frontend container |
+| `make build-server` | Rebuild the server container image |
+| `make deploy-server` | Rebuild and force-recreate the server container |
+| `make logs` | Tail all container logs |
+| `make logs-frontend` | Tail frontend container logs |
+| `make logs-server` | Tail server container logs |
 
 ### Local stack (frontend → local server)
 
-`L` = `docker compose -f docker-compose.local.yml`
-
-| Command | Without make | What it does |
-|---------|--------------|-------------|
-| `make start-local` | `L up -d` | Start the local full stack |
-| `make stop-local` | `L down` | Stop and remove local containers |
-| `make restart-local` | `L down`, then `L up -d` | Stop then start local stack |
-| `make build-local-server` | `L build server` | Rebuild the local server image |
-| `make deploy-local-server` | `L up --build --force-recreate -d server` | Rebuild and force-recreate the local server |
-| `make logs-local` | `L logs -f` | Tail all local container logs |
-| `make logs-local-frontend` | `L logs -f frontend` | Tail local frontend logs |
-| `make logs-local-server` | `L logs -f server` | Tail local server logs |
+| Command | What it does |
+|---------|-------------|
+| `make start-local` | Start the local full stack |
+| `make stop-local` | Stop and remove local containers |
+| `make restart-local` | Stop then start local stack |
+| `make build-local-server` | Rebuild the local server image |
+| `make deploy-local-server` | Rebuild and force-recreate the local server |
+| `make logs-local` | Tail all local container logs |
+| `make logs-local-frontend` | Tail local frontend logs |
+| `make logs-local-server` | Tail local server logs |
 
 ---
 
@@ -165,65 +134,48 @@ frontend/src/
 
 ## Versioning
 
-Set the version when a branch is ready to merge, not when it starts. Two
-branches that each pick a number at the start both claim the same next
-version and conflict when the second one merges.
-
-Once the branch is up to date with `main`, take the next version after the
-one on `main` (patch for fixes, minor for features), and in one commit:
+Bump the version when the branch is ready to merge, not when you start it, so
+two branches never claim the same number. Use the next version after the one
+on `main`, in one commit:
 
 1. Add a new entry to `CHANGELOG.md`:
    `## [X.Y.Z] - YYYY-MM-DD — \`branch-name\``
-   with `### Added`, `### Fixed` and `### Changed` sections as needed.
-2. Update `frontend/src/version.ts` to match (change only the string):
+2. Update `frontend/src/version.ts` to match:
    ```ts
    export const APP_VERSION = 'X.Y.Z';
    ```
-   The version shown in the app UI is read from this file.
+   These two must always be in sync. The version shown in the app UI is read from this file.
 3. Set `client/package.json` to the same version (`npm version X.Y.Z --no-git-tag-version`
    in `client/`, which also updates `package-lock.json`). The client reports it to the
    server, and `scripts/deploy.ps1` labels the images with it.
 
-These three must always match (`scripts/promote.ps1` refuses to release
-when `client/package.json` and the newest CHANGELOG entry differ). Changes
-that aren't significant or user-facing (docs, tooling)
-get no version and no CHANGELOG entry; they go out with the next release.
+Changes that aren't user-facing (docs, tooling) get no version; they go out
+with the next release.
 
 ---
 
 ## Releasing
 
-Releases go out in three steps, so members' printers only get versions that
-have already run on the main server:
-
-1. **Merge to `main`** with `--no-ff` and push (see [Workflow](#workflow)).
-2. **Deploy on the server host** from the production checkout:
-   `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -HealthUrl https://your-server/health`
-   (see the README's *Updating* section). It pulls `main`, keeps the running
-   image as `:previous`, snapshots the database, switches over once the new
-   version is healthy, and then updates the Docker print client in `client\`.
-   `scripts\deploy.ps1 -Rollback` undoes it.
-3. **Promote** once it has run well (a day or so):
-   `powershell -ExecutionPolicy Bypass -File scripts\promote.ps1`. It tags the
-   commit the running server was built from (`vX.Y.Z`) and fast-forwards the
-   `stable` branch to it, which is what members' clients track. It asks before
-   pushing; `-WhatIf` shows what it would do.
+- **Deploy = the server host.** `scripts\deploy.ps1` updates the server and
+  the host's own print client from `main` (see the README's
+  [Updating](README.md#updating) section). `scripts\deploy.ps1 -Rollback`
+  undoes it.
+- **Promote = members.** Once it has run well (a day or so),
+  `scripts\promote.ps1` tags the release and moves the `stable` branch to it
+  (it asks before pushing; `-WhatIf` shows what it would do). Members' print
+  clients follow `stable` and update with `git pull`.
 
 Never push to `stable` by hand.
-
-Keep server changes compatible with older print clients: members update on
-their own schedule, so several client versions are in use at once.
 
 ---
 
 ## Before Merging
 
-- [ ] The branch is up to date with `main`, and conflicts are resolved on the branch
+- [ ] `main` is merged into the branch
 - [ ] `npx tsc` passes with no errors (run from `frontend/`)
-- [ ] `CHANGELOG.md` has an entry if the change is user-facing or significant
-- [ ] `frontend/src/version.ts`, `client/package.json` and `client/package-lock.json` match that entry
+- [ ] `CHANGELOG.md` updated if the change is user-facing or significant
+- [ ] `frontend/src/version.ts` and `client/package.json` match it
 - [ ] `README.md` updated if routes, env vars, or file structure changed
-- [ ] `docs/`, `CONTRIBUTING.md` and `AGENTS.md` updated if setup, deployment or this workflow changed
 
 ---
 

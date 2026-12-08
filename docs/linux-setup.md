@@ -1,5 +1,8 @@
 # Linux / macOS Client Setup
 
+For a print client on your own machine. (The server host's client updates
+with the server: see [README → Updating](../README.md#updating).)
+
 The client sends the same ESC/POS commands on every platform. The only thing
 that differs between setups is **where the printer is**, which you set in
 `client/.env`. Characters per line and emoji style are set on the website's

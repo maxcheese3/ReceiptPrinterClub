@@ -1,5 +1,8 @@
 # Running the Client in Docker
 
+For a print client on your own machine. (The server host's client updates
+with the server: see [README → Updating](../README.md#updating).)
+
 The client can run as a container instead of a bare `node client.js` process.
 That suits a small always-on Linux box (Raspberry Pi, home server) next to the
 printer, or any machine running Docker — Docker Desktop on Windows or macOS
