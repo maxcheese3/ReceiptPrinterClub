@@ -1,0 +1,17 @@
+# server/Dockerfile builds from the repo root (it builds the web UI too).
+# Send only what that image needs: frontend/ and server/, minus local state.
+# The client has its own build context and client/.dockerignore.
+*
+!frontend/
+!server/
+
+frontend/node_modules
+frontend/.vite
+server/node_modules
+server/public
+
+**/.env
+**/.env.*
+**/*.env
+**/*.log
+**/.DS_Store

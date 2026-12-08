@@ -2,16 +2,18 @@ services:
 
   # ── PrintBridge API server ─────────────────────────────────────────────────────
   server:
+    # Same image as production (repo-root context; the UI is built inside it).
+    # For UI work use the Vite dev server below at localhost:8008.
     build:
-      context: ./server
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: server/Dockerfile
     container_name: printbridge-server-dev
+    init: true
     expose:
       - "3000"
       - "2525"
     volumes:
       - printbridge-data-dev:/app/data
-      - ./server/public:/app/public
     environment:
       - NODE_ENV=development
       - PORT=3000
