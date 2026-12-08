@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - [Docker](https://www.docker.com/) (with Compose v2)
-- Node.js 20+ (only needed if running Vite outside Docker)
+- Node.js 24 (only needed if running Vite or the client outside Docker; the images use `node:24-alpine`)
 
 ---
 
@@ -114,6 +114,29 @@ When merging a branch that represents a new version:
    export const APP_VERSION = 'X.Y.Z';
    ```
    These two must always be in sync. The version shown in the app UI is read from this file.
+3. Set `client/package.json` to the same version (`npm version X.Y.Z --no-git-tag-version`
+   in `client/`, which also updates `package-lock.json`). The client reports it to the
+   server, and `scripts/deploy.ps1` labels the images with it.
+
+---
+
+## Releasing
+
+Releases go out in three steps, so members' printers only get versions that
+have already run on the main server:
+
+1. **Merge to `main`** and push.
+2. **Deploy on the server host** with `scripts/deploy.ps1` (Windows; see the
+   README's *Updating* section). It pulls `main`, keeps the running image as
+   `:previous`, snapshots the database, and switches over once the new version
+   is healthy. `scripts/deploy.ps1 -Rollback` undoes it.
+3. **Promote** once it has run well (a day or so):
+   `powershell -ExecutionPolicy Bypass -File scripts\promote.ps1`. It tags the
+   commit the running server was built from (`vX.Y.Z`) and fast-forwards the
+   `stable` branch to it, which is what members' clients track. It asks before
+   pushing; `-WhatIf` shows what it would do.
+
+Never push to `stable` by hand.
 
 ---
 

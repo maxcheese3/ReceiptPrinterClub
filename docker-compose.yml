@@ -3,9 +3,9 @@
 #   docker compose up -d --build --wait      first start, and every update
 #
 # The server image is self-contained (the web UI is built inside it), so an
-# update is `git pull` plus the command above. On the Windows host that runs
-# print.maxcheese3.win, use scripts/deploy.ps1 instead: it also snapshots the
-# database and keeps the previous image for a one-command rollback.
+# update is `git pull` plus the command above. On a Windows host you can use
+# scripts/deploy.ps1 instead: it also snapshots the database and keeps the
+# previous image for a one-command rollback.
 #
 # Print clients are NOT part of this stack. Each runs from client/ with its
 # own compose file (see client/docker-compose.example.yml).

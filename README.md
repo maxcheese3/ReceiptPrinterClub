@@ -54,16 +54,12 @@ DOMAIN=print.yourdomain.com   # if using Caddy with a real domain
 
 ### 2. Start the server
 
-Build the web UI first (needs [Node.js](https://nodejs.org/en/download)). The
-server container serves it from `server/public`, which isn't in the repository:
-
 ```bash
-cd frontend
-npm ci
-npm run build
-cd ..
-docker compose up -d
+docker compose up -d --build --wait
 ```
+
+The server image builds the web UI itself, so the host only needs Docker.
+`--wait` returns once the server passes its healthcheck.
 
 By default the compose file includes a **Cloudflare Tunnel** for public access
 (no port forwarding needed). To use Caddy with a real domain instead, uncomment
@@ -89,8 +85,10 @@ somewhere safe, it's shown only once.
 
 These steps are for Windows. For macOS, Linux, Raspberry Pi, or Docker, see
 [docs/linux-setup.md](docs/linux-setup.md) and [docs/docker-setup.md](docs/docker-setup.md).
-Some printers, including Star's, and network printers on Windows need a
-setting changed before they print: see [docs/printer-setup.md](docs/printer-setup.md).
+A **network printer** (Ethernet/wifi) can be printed to directly from any of
+them, including Docker Desktop on Windows: set `PRINTER_HOST` to its IP address.
+Some printers, including Star's, need a setting changed before they print:
+see [docs/printer-setup.md](docs/printer-setup.md).
 
 You will need [Node.js](https://nodejs.org/en/download) installed on the machine with the printer.
 
@@ -110,13 +108,16 @@ Edit `.env`:
 SERVER_URL=http://your-server:3000
 API_KEY=paste-your-api-key-here
 PRINTER_NAME=My Thermal Printer   # optional — defaults to the Windows default printer
+# PRINTER_HOST=192.168.1.50       # or: a network printer's IP, printed to directly
 ```
 
-Allow script execution and run the client:
+Run the client:
 ```powershell
-Set-ExecutionPolicy Unrestricted -Scope CurrentUser
 node client.js
 ```
+
+(No execution-policy change is needed: the client starts its PowerShell
+helpers with `-ExecutionPolicy Bypass`.)
 
 The client polls every 5 seconds for new messages and prints them automatically.
 
@@ -143,28 +144,42 @@ restart the service.
 - **Email:** send to `<printer-id>@your-server` on port 2525
 - **API:** `POST /api/messages` with JSON body
 
-## Updating the server
+## Updating
+
+### The server
 
 From the repository folder:
 
 ```bash
-git pull
-cd frontend
-npm ci
-npm run build
-cd ..
-docker compose up -d --build server
+git pull --ff-only
+docker compose up -d --build --wait
 ```
 
-Print clients keep polling while the server restarts and print anything waiting
-once it's back. Then update each print client: replace its `client/` folder with the new one (keep
-`.env`), run `npm install`, and restart it.
+The image includes the web UI, so nothing is built on the host. Print clients
+keep polling while the server restarts and print anything waiting once it's
+back.
+
+**On a Windows host**, `scripts\deploy.ps1` does the same with a safety net: it
+keeps the running image as `:previous`, takes an integrity-checked database
+snapshot (in `..\backups\predeploy_<time>\`) before switching over, waits for
+the new version to be healthy, and then updates the Docker print client in
+`client\`, if there is one:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -HealthUrl https://your-server/health
+powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Rollback   # back to the previous version
+```
+
+Add `-FullBackup` to archive the uploads too. The script refuses to start the
+Docker print client while a native one (`node client.js`) is running on the
+same machine, since both would print every message.
 
 **Updating from a version before 4.0.1:** the server now runs as an
 unprivileged `printbridge` user, but a data volume created by an older version
-belongs to root. The server starts, but pages fail and its log shows
-`SqliteError: attempt to write a readonly database`. Back up the volume, then
-give it to the new user once, in place of the last command above:
+belongs to root. The server starts, but pages fail, its log shows
+`SqliteError: attempt to write a readonly database`, and since 4.2.0 `/health`
+answers 503. Back up the volume, then give it to the new user once, in place
+of the last command above:
 
 ```bash
 docker compose build server
@@ -173,12 +188,29 @@ docker compose run --rm --no-deps --user root server chown -R printbridge:printb
 docker compose up -d server
 ```
 
+### Print clients
+
+Clients follow the **`stable`** branch, which only moves to a release after it
+has run well on the main server (each release is also tagged, e.g. `v4.2.0`).
+
+- **Docker** (any OS): in the repository folder, `git pull`, then in `client/`
+  `docker compose up -d --build`. Your `client/docker-compose.yml` and `.env`
+  are yours and are left alone. Coming from a 3.x client or from another
+  branch: see [Upgrading a 3.x Docker client](docs/docker-setup.md#upgrading-a-3x-docker-client).
+- **Native** (Windows/macOS/Linux): `git pull` (or copy the new `client/`
+  files over the old ones), `npm install`, and restart the client. Don't
+  delete the old `client/` folder first: on Windows it holds the service's
+  files (`daemon/`), and by default your message archive (`archive/`).
+
+Server owners publish a release to `stable` with `scripts\promote.ps1`, after
+it has run well with `scripts\deploy.ps1`; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ---
 
 ## Printing
 
 Every printer is set up the same way: **where it is** goes in the client's
-`.env` (`PRINTER_DEVICE` or `PRINTER_NAME`), and **how wide it is** is set on
+`.env` (`PRINTER_HOST`, `PRINTER_DEVICE` or `PRINTER_NAME`), and **how wide it is** is set on
 the My Printer page. Everything else is decided per message.
 
 **Sizes.** Senders pick one of the printer's five built-in sizes. The API
@@ -334,6 +366,23 @@ cloud-metadata addresses are rejected to prevent SSRF. If you intentionally
 integrate with an internal service, set `ALLOW_PRIVATE_NETWORK_FETCH=1` on the
 server.
 
+### Print client endpoints
+
+Used by the print client, authenticated with the printer's `X-API-Key`:
+
+```
+GET   /api/messages/poll   → the printer's settings + its pending messages (now marked "printing")
+PATCH /api/messages/:id    { "status": "printed" | "failed" | "pending", "error": "..." }
+```
+
+`"pending"` hands a message back unprinted (printer unreachable, client
+shutting down), so the next poll delivers it again. It's only accepted while
+the message is `"printing"`; otherwise the answer is 409.
+
+`GET /health` answers `{"status":"ok","version":"…"}`, or 503 when the
+database or the data volume isn't usable. The container healthcheck and
+`scripts/deploy.ps1` use it.
+
 ### Twilio SMS webhook example
 Point your Twilio SMS webhook to a small adapter that forwards to PrintBridge:
 
@@ -411,6 +460,8 @@ every poll.
 | `SERVER_URL`      | `http://localhost:3000`     | PrintBridge server URL            |
 | `API_KEY`         | —                           | **Required.** Your printer's key  |
 | `POLL_INTERVAL_MS`| `5000`                      | Poll interval in ms               |
+| `PRINTER_HOST`    | —                           | Network printer's IP or hostname: jobs go straight to its raw port, no print queue |
+| `PRINTER_PORT`    | `9100`                      | Raw port for `PRINTER_HOST`       |
 | `PRINTER_DEVICE`  | —                           | Device file to write to: `/dev/usb/lp0`, `/dev/rfcomm0` (Bluetooth), `/dev/cu.usbserial-*` (macOS) |
 | `PRINTER_NAME`    | *(system default printer)*  | Print queue name: CUPS on macOS/Linux, Windows printer name |
 | `PRINT_MODE`      | `escpos`                    | `driver` for printers that ignore ESC/POS (e.g. Star TSP100) |
@@ -456,8 +507,14 @@ Caddy obtains a free TLS cert from Let's Encrypt automatically.
 ```
 receiptprinterclub/
 ├── .env.example
-├── docker-compose.yml
+├── .dockerignore                    # Build context allowlist for server/Dockerfile
+├── docker-compose.yml               # Production: server + Cloudflare Tunnel
+├── docker-compose.dev.yml           # Dev stacks (make start / start-local)
+├── docker-compose.local.yml
 ├── Caddyfile
+├── scripts/
+│   ├── deploy.ps1                   # Windows host: deploy / roll back server + Docker client
+│   └── promote.ps1                  # Tag a proven release and move `stable` to it
 ├── docs/                            # Setup guides
 │   ├── printer-setup.md             # Printer settings: ESC/POS mode, width, Windows queues
 │   ├── linux-setup.md               # Client on Linux, macOS, Raspberry Pi
@@ -488,7 +545,8 @@ receiptprinterclub/
 │   │       └── PrinterAuthContext.tsx
 │   └── package.json
 ├── server/                          # Express API + SMTP server
-│   ├── Dockerfile
+│   ├── Dockerfile                   # Builds the web UI too (context: repo root)
+│   ├── scripts/backup-db.js         # Online, integrity-checked database snapshot
 │   ├── src/
 │   │   ├── index.js                 # Express entry point
 │   │   ├── db/index.js              # SQLite access layer
@@ -506,12 +564,12 @@ receiptprinterclub/
 │   │   └── services/
 │   │       ├── smtp.js              # Inbound SMTP server
 │   │       └── feedPoller.js        # RSS/Atom feed polling
-│   └── public/                      # Built frontend (output of `npm run build`)
+│   └── public/                      # Built frontend from a local `npm run build` (the image builds its own)
 └── client/                          # Print client (Windows, macOS, Linux, Docker)
     ├── client.js                    # Polling, archive, --test-page
     ├── layout.js                    # Message → wrapped lines: sizes, formatting, emoji
     ├── escpos.js                    # Lines + images → one ESC/POS job
-    ├── output.js                    # Device / CUPS / Windows spooler; driver fallback
+    ├── output.js                    # Network (TCP 9100) / device / CUPS / Windows spooler; driver fallback
     ├── emoji-glyphs.json            # Pre-rendered emoji bitmaps (Noto Emoji, OFL)
     ├── scripts/build-emoji-glyphs.js # Regenerates emoji-glyphs.json (dev only)
     ├── scripts/star-memory-switch.js # Sets a Star printer's memory switch (setup only)
@@ -519,6 +577,7 @@ receiptprinterclub/
     ├── print-text.ps1               # Windows driver mode: a receipt via GDI
     ├── install-service.js           # Windows / macOS / Linux service installer
     ├── Dockerfile
+    ├── docker-compose.example.yml   # Copy to docker-compose.yml (USB, CUPS or network printer)
     ├── .env.example
     └── package.json
 ```

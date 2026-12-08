@@ -15,6 +15,7 @@ Change only the `APP_VERSION` string — nothing else in that file.
 
 ## Branches
 `feat/` · `fix/` · `refactor/` · `chore/`
+Never push to `stable` by hand: members' clients track it. Releases reach it only through `scripts/promote.ps1`.
 
 ## Type checking
 Run `npx tsc` from `frontend/` before finishing any TypeScript change.

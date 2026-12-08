@@ -18,13 +18,18 @@ that driver, so keep it as a last resort for printers that can't do ESC/POS.
 2. **Print a test page** from the **My Printer** page. The last number on the
    first ruler line is how many characters fit (40 means 42, 45 means 48). Set
    **Characters per line** to match, then check that both thick edge bars print.
-3. **Give a network printer a fixed address.** Windows printer ports and
-   `PRINTER_DEVICE` point at an IP address, so set a DHCP reservation for the
+3. **Give a network printer a fixed address.** `PRINTER_HOST` and Windows
+   printer ports point at an IP address, so set a DHCP reservation for the
    printer in your router. Otherwise it stops printing when its address changes.
 
 ## Windows: network printers
 
-The client sends each receipt to the Windows print queue as a raw job. Two queue
+Simplest: skip the Windows print queue. Set `PRINTER_HOST` to the printer's IP
+address in the client's `.env` and the client sends each receipt straight to
+it (raw TCP port 9100), natively or in Docker Desktop. The rest of this
+section is only for printing through a Windows queue (`PRINTER_NAME`).
+
+Through a queue, the client sends each receipt to it as a raw job. Two queue
 settings that only report the printer's status can stop raw jobs from printing.
 Turning them off doesn't affect printing.
 

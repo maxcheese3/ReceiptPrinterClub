@@ -28,7 +28,7 @@
   in the system code page.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -HealthUrl https://print.maxcheese3.win/health
+  powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -HealthUrl https://print.example.com/health
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Rollback
