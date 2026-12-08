@@ -519,9 +519,8 @@ receiptprinterclub/
 ├── .env.example
 ├── .dockerignore                    # Build context allowlist for server/Dockerfile
 ├── docker-compose.yml               # Production: server + Cloudflare Tunnel
-├── docker-compose.dev.yml           # Dev stacks (make start / start-local)
-├── docker-compose.local.yml
-├── Makefile                         # Shortcuts for the dev stacks (optional)
+├── docker-compose.dev.yml           # Dev stack: local server + Vite hot reload (make start)
+├── Makefile                         # Shortcuts for the dev stack (optional)
 ├── Caddyfile
 ├── scripts/
 │   ├── deploy.ps1                   # Windows host: deploy / roll back server + Docker client
