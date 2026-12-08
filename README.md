@@ -82,6 +82,8 @@ somewhere safe, it's shown only once.
 
 These steps are for Windows. For macOS, Linux, Raspberry Pi, or Docker, see
 [docs/linux-setup.md](docs/linux-setup.md) and [docs/docker-setup.md](docs/docker-setup.md).
+Some printers, including Star's, and network printers on Windows need a
+setting changed before they print: see [docs/printer-setup.md](docs/printer-setup.md).
 
 You will need [Node.js](https://nodejs.org/en/download) installed on the machine with the printer.
 
@@ -195,7 +197,9 @@ Inactive** is different: the printer leaves the directory and new messages are
 turned away.
 
 **Printers that ignore ESC/POS** (e.g. Star TSP100) can set `PRINT_MODE=driver`
-in the client's `.env` to print through the OS driver instead.
+in the client's `.env` to print through the OS driver instead. Some printers
+only need a setting changed to print ESC/POS, such as Star's TSP650II: see
+[docs/printer-setup.md](docs/printer-setup.md).
 
 ---
 
@@ -417,6 +421,11 @@ receiptprinterclub/
 ├── .env.example
 ├── docker-compose.yml
 ├── Caddyfile
+├── docs/                            # Setup guides
+│   ├── printer-setup.md             # Printer settings: ESC/POS mode, width, Windows queues
+│   ├── linux-setup.md               # Client on Linux, macOS, Raspberry Pi
+│   ├── docker-setup.md              # Client in Docker
+│   └── going-public.md              # Exposing the server to the internet
 ├── frontend/                        # React + TypeScript SPA (Vite)
 │   ├── public/                      # Copied as-is into the build: home-screen icons, manifest.webmanifest
 │   ├── icons/app-icon.svg           # Icon source; scripts/build-icons.sh renders it into public/
@@ -468,6 +477,7 @@ receiptprinterclub/
     ├── output.js                    # Device / CUPS / Windows spooler; driver fallback
     ├── emoji-glyphs.json            # Pre-rendered emoji bitmaps (Noto Emoji, OFL)
     ├── scripts/build-emoji-glyphs.js # Regenerates emoji-glyphs.json (dev only)
+    ├── scripts/star-memory-switch.js # Sets a Star printer's memory switch (setup only)
     ├── print-raw.ps1                # Windows: raw ESC/POS to the spooler
     ├── print-text.ps1               # Windows driver mode: text via GDI
     ├── print-image.ps1              # Windows driver mode: images via GDI

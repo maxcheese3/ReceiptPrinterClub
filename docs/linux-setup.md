@@ -3,7 +3,8 @@
 The client sends the same ESC/POS commands on every platform. The only thing
 that differs between setups is **where the printer is**, which you set in
 `client/.env`. Characters per line and emoji style are set on the website's
-**My Printer** page.
+**My Printer** page. Settings on the printer itself, such as a Star printer's
+ESC/POS mode, are in [printer-setup.md](printer-setup.md).
 
 | Printer connection | `.env` |
 |--------------------|--------|
