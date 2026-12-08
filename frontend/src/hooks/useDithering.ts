@@ -101,7 +101,12 @@ export function useDithering() {
             const canvas = document.createElement('canvas');
             canvas.width = img.naturalWidth;
             canvas.height = img.naturalHeight;
-            const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (!ctx) {
+              // No canvas available — return original, as for a tainted one below
+              resolve({ dataUrl, blob: file });
+              return;
+            }
             ctx.drawImage(img, 0, 0);
 
             let imageData: ImageData;

@@ -270,7 +270,7 @@ export default function SendMessageV2() {
     if (videoRef.current) videoRef.current.srcObject = null;
   }
 
-  async function startWebcam(e: React.MouseEvent) {
+  async function startWebcam(e: React.SyntheticEvent) {
     e.preventDefault();
     if (/Mobi|Android|iPhone|iPad|IEMobile/i.test(navigator.userAgent)) {
       fileCaptureRef.current?.click();
@@ -301,7 +301,9 @@ export default function SendMessageV2() {
     const h = video.videoHeight || 480;
     canvas.width = w;
     canvas.height = h;
-    canvas.getContext('2d')!.drawImage(video, 0, 0, w, h);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return; // the browser couldn't give us a canvas (e.g. too many open)
+    ctx.drawImage(video, 0, 0, w, h);
     canvas.toBlob((blob) => {
       if (!blob) return;
       const file = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
@@ -685,7 +687,7 @@ export default function SendMessageV2() {
                       role="button"
                       tabIndex={0}
                       onClick={startWebcam}
-                      onKeyDown={(e) => { if (e.key === 'Enter') startWebcam(e as unknown as React.MouseEvent); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') startWebcam(e); }}
                     >take photo</span>
                   </div>
                 </div>

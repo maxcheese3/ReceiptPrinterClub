@@ -49,7 +49,8 @@ cp .env.example .env
 Edit `.env`:
 ```
 ADMIN_PASSWORD=your-secure-password
-DOMAIN=print.yourdomain.com   # if using Caddy with a real domain
+CLOUDFLARE_TUNNEL_TOKEN=...   # Cloudflare Tunnel (the default; see below)
+DOMAIN=print.yourdomain.com   # only if using Caddy with a real domain instead
 ```
 
 ### 2. Start the server
@@ -63,7 +64,8 @@ The server image builds the web UI itself, so the host only needs Docker.
 
 By default the compose file includes a **Cloudflare Tunnel** for public access
 (no port forwarding needed). To use Caddy with a real domain instead, uncomment
-the `caddy` service and comment out `cloudflared` in `docker-compose.yml`.
+the `caddy` service (and its two volumes) and comment out `cloudflared` in
+`docker-compose.yml`.
 
 For local network use only, expose port 3000 directly:
 ```yaml
@@ -502,7 +504,8 @@ every poll.
 1. Point a DNS A record at your server's public IP
 2. Forward ports 80 and 443 on your router to the Docker host
 3. Set `DOMAIN=print.yourdomain.com` in `.env`
-4. Uncomment the `caddy` service in `docker-compose.yml`
+4. In `docker-compose.yml`, uncomment the `caddy` service and its two volumes
+   at the bottom, and comment out `cloudflared`
 
 Caddy obtains a free TLS cert from Let's Encrypt automatically.
 

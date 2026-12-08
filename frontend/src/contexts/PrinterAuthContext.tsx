@@ -31,6 +31,7 @@ export function PrinterAuthProvider({ children }: { children: React.ReactNode })
       .catch(() => {});
   }, [authFetch]);
 
+  // fetchPrinter changes only with authFetch, i.e. when the API key does.
   useEffect(() => {
     if (!apiKey) {
       setPrinter(null);
@@ -38,7 +39,7 @@ export function PrinterAuthProvider({ children }: { children: React.ReactNode })
       return;
     }
     fetchPrinter();
-  }, [apiKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [apiKey, fetchPrinter]);
 
   return (
     <PrinterAuthContext.Provider value={{ apiKey, printer, printerStats, login, logout, authFetch, refreshPrinter: fetchPrinter }}>
