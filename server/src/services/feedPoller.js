@@ -299,13 +299,25 @@ async function pollAllFeeds() {
   }
 }
 
+let startTimer = null;
+let pollTimer  = null;
+
 function start() {
   console.log(`[feed] Poller started — interval ${POLL_INTERVAL_MS / 60000} min`);
   // Stagger first run by 30s so server finishes starting up
-  setTimeout(() => {
+  startTimer = setTimeout(() => {
+    startTimer = null;
     pollAllFeeds();
-    setInterval(pollAllFeeds, POLL_INTERVAL_MS);
+    pollTimer = setInterval(pollAllFeeds, POLL_INTERVAL_MS);
   }, 30000);
 }
 
-module.exports = { start, pollAllFeeds, processSubscription };
+// Stops scheduling new polls (used on shutdown). A poll already running
+// finishes or is cut off when the process exits.
+function stop() {
+  if (startTimer) clearTimeout(startTimer);
+  if (pollTimer)  clearInterval(pollTimer);
+  startTimer = pollTimer = null;
+}
+
+module.exports = { start, stop, pollAllFeeds, processSubscription };

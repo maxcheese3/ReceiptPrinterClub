@@ -1,6 +1,6 @@
 {
   "name": "printbridge-client",
-  "version": "4.1.1",
+  "version": "4.2.0",
   "description": "PrintBridge Print Client (Windows, macOS, Linux)",
   "main": "client.js",
   "scripts": {
@@ -12,7 +12,9 @@
   "dependencies": {
     "axios": "^1.6.8",
     "dotenv": "^16.4.5",
-    "jimp": "^0.22.12",
+    "jimp": "^0.22.12"
+  },
+  "optionalDependencies": {
     "node-windows": "^1.0.0-beta.8"
   },
   "devDependencies": {

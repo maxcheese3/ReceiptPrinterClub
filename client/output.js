@@ -2,11 +2,18 @@
  * output.js — gets a finished job to the printer.
  *
  * Normal path (PRINT_MODE=escpos, the default): raw ESC/POS bytes from
- * escpos.js, delivered one of three ways —
+ * escpos.js, delivered one of four ways, first match wins —
  *   PRINTER_DEVICE set   → written straight to the device file
  *                          (/dev/usb/lp0, Bluetooth /dev/rfcomm0, macOS /dev/cu.*)
+ *   PRINTER_HOST set     → sent straight to a network printer's raw port
+ *                          (TCP 9100 unless PRINTER_PORT says otherwise)
  *   Windows              → the Windows print spooler as a RAW job (print-raw.ps1)
  *   macOS / Linux        → CUPS with `lp -o raw`, so CUPS passes bytes untouched
+ *
+ * An error marked `retryable` means nothing reached the printer (it's off,
+ * unplugged or unreachable), so the message can safely be printed later.
+ * Any error after bytes may have gone out is final, so a receipt is never
+ * printed twice.
  *
  * Fallback (PRINT_MODE=driver): for printers that ignore ESC/POS, such as the
  * raster-only Star TSP100. The same receipt model is handed to the OS driver —
@@ -18,6 +25,7 @@
 "use strict";
 
 const fs           = require("fs");
+const net          = require("net");
 const path         = require("path");
 const { spawn, execFile } = require("child_process");
 const Jimp         = require("jimp");
@@ -30,14 +38,47 @@ const DOTS_PER_INCH = 203;
 const PS_RAW   = path.join(__dirname, "print-raw.ps1");
 const PS_TEXT  = path.join(__dirname, "print-text.ps1");
 
+const DEFAULT_PORT = 9100;
+
+function parsePort(raw) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null;
+}
+
 function config() {
   const mode = (process.env.PRINT_MODE || "escpos").toLowerCase();
   return {
     device:      process.env.PRINTER_DEVICE || "",
+    host:        (process.env.PRINTER_HOST || "").trim(),
+    port:        parsePort(process.env.PRINTER_PORT) || DEFAULT_PORT,
     printerName: process.env.PRINTER_NAME   || "",
     mode:        mode === "driver" ? "driver" : "escpos",
     cupsMedia:   process.env.PRINT_CUPS_MEDIA || "",
   };
+}
+
+/** Settings that conflict or are ignored, for the startup log. */
+function configWarnings() {
+  const c = config();
+  const warnings = [];
+  if (process.env.PRINTER_PORT && !parsePort(process.env.PRINTER_PORT)) {
+    warnings.push(`PRINTER_PORT "${process.env.PRINTER_PORT}" isn't a port number, using ${DEFAULT_PORT}.`);
+  }
+  if (c.mode === "driver") {
+    if (c.device) warnings.push("PRINTER_DEVICE is ignored with PRINT_MODE=driver (driver mode prints through the OS print queue).");
+    if (c.host)   warnings.push("PRINTER_HOST is ignored with PRINT_MODE=driver (driver mode prints through the OS print queue).");
+  } else {
+    if (c.device && c.host) warnings.push("PRINTER_DEVICE and PRINTER_HOST are both set, using PRINTER_DEVICE.");
+    if ((c.device || c.host) && c.printerName) {
+      warnings.push(`PRINTER_NAME is ignored while ${c.device ? "PRINTER_DEVICE" : "PRINTER_HOST"} is set.`);
+    }
+  }
+  return warnings;
+}
+
+function retryable(err) {
+  err.retryable = true;
+  return err;
 }
 
 function tempFile(tempDir, ext) {
@@ -52,17 +93,83 @@ async function withTempFile(tempDir, ext, contents, fn) {
 }
 
 // ── Transports ────────────────────────────────────────────────────────────────
+// A device that isn't there (printer off or unplugged) is retryable: nothing
+// was written. Permission problems are not — they won't fix themselves.
+const DEVICE_GONE = new Set(["ENOENT", "ENODEV", "ENXIO"]);
+
 function writeToDevice(device, bytes) {
   let fd;
   try {
     fd = fs.openSync(device, "w");
+  } catch (err) {
+    if (DEVICE_GONE.has(err.code)) {
+      throw retryable(new Error(`Printer device ${device} isn't there (${err.code}) — is the printer on and plugged in?`));
+    }
+    throw new Error(`Device open failed (${device}): ${err.message}\n` +
+      "Make sure you have write permission: sudo usermod -aG lp $USER");
+  }
+  try {
     fs.writeSync(fd, bytes, 0, bytes.length);
   } catch (err) {
-    throw new Error(`Device write failed (${device}): ${err.message}\n` +
-      "Make sure you have write permission: sudo usermod -aG lp $USER");
+    throw new Error(`Device write failed (${device}): ${err.message}`);
   } finally {
-    if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+    try { fs.closeSync(fd); } catch {}
   }
+}
+
+// Raw TCP ("JetDirect", port 9100): connect, send the job, close our side,
+// then wait for the printer to close its side. Errors before the connection
+// opens are retryable; after that, bytes may have reached the printer.
+const TCP_CONNECT_TIMEOUT_MS = 5_000;
+const TCP_IDLE_TIMEOUT_MS    = 30_000;  // printer stopped taking data (paper out, jammed)
+const TCP_CLOSE_WAIT_MS      = 10_000;  // after the last byte, for the printer to hang up
+
+function sendTcp(host, port, bytes) {
+  return new Promise((resolve, reject) => {
+    const where = `${host}:${port}`;
+    let connected = false;
+    let settled   = false;
+    let closeWait = null;
+
+    const socket = net.connect({ host, port });
+    const connectTimer = setTimeout(() => {
+      finish(retryable(new Error(`Printer at ${where} didn't answer within ${TCP_CONNECT_TIMEOUT_MS / 1000} s — is it on?`)));
+    }, TCP_CONNECT_TIMEOUT_MS);
+
+    function finish(err) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(connectTimer);
+      clearTimeout(closeWait);
+      if (err) { socket.destroy(); reject(err); }
+      else     { socket.destroy(); resolve(); }
+    }
+
+    socket.on("connect", () => {
+      connected = true;
+      clearTimeout(connectTimer);
+      socket.setTimeout(TCP_IDLE_TIMEOUT_MS);
+      socket.resume();       // read and discard any status bytes the printer sends
+      socket.end(bytes);     // send the whole job, then close our side
+    });
+    // Every byte is with the OS, which keeps delivering it even after we
+    // close. Most printers hang up once they've read it all; if this one
+    // doesn't, stop waiting after a while. Quiet from here on means the
+    // printer is busy printing, not stuck, so the idle timeout no longer applies.
+    socket.on("finish", () => {
+      socket.setTimeout(0);
+      closeWait = setTimeout(() => finish(), TCP_CLOSE_WAIT_MS);
+    });
+    socket.on("timeout", () => {
+      finish(new Error(`Printer at ${where} stopped taking data for ${TCP_IDLE_TIMEOUT_MS / 1000} s (paper out or jammed?)`));
+    });
+    socket.on("error", (err) => {
+      finish(connected
+        ? new Error(`Network print to ${where} failed: ${err.message}`)
+        : retryable(new Error(`Can't reach the printer at ${where}: ${err.code || err.message}`)));
+    });
+    socket.on("close", () => finish());
+  });
 }
 
 function lp(filePath, printerName, options) {
@@ -101,6 +208,7 @@ function runPowerShell(scriptPath, args = [], stdinText = null) {
 async function sendRaw(bytes, { tempDir }) {
   const c = config();
   if (c.device) return writeToDevice(c.device, bytes);
+  if (c.host)   return sendTcp(c.host, c.port, bytes);
   if (IS_WINDOWS) {
     return withTempFile(tempDir, "bin", bytes, (file) => {
       const args = ["-Path", file];
@@ -251,10 +359,13 @@ async function printViaDriver(model, opts) {
 /** Where jobs go, for the startup log. */
 function describe() {
   const c = config();
-  const where = c.device ? `device ${c.device}`
-    : c.printerName ? `${IS_WINDOWS ? "Windows printer" : "CUPS queue"} "${c.printerName}"`
+  const queue = c.printerName ? `${IS_WINDOWS ? "Windows printer" : "CUPS queue"} "${c.printerName}"`
     : IS_WINDOWS ? "Windows default printer" : "CUPS default printer";
-  return `${where} (${c.mode === "driver" ? "driver mode" : "ESC/POS"})`;
+  if (c.mode === "driver") return `${queue} (driver mode)`;
+  const where = c.device ? `device ${c.device}`
+    : c.host ? `network printer ${c.host}:${c.port}`
+    : queue;
+  return `${where} (ESC/POS)`;
 }
 
-module.exports = { config, sendRaw, printViaDriver, describe, IS_WINDOWS };
+module.exports = { config, configWarnings, sendRaw, printViaDriver, describe, IS_WINDOWS };

@@ -8,3 +8,6 @@ data/
 uploads/
 *.log
 daemon/
+# Your copy of docker-compose.example.yml, and any local overrides.
+docker-compose.yml
+docker-compose.override.yml

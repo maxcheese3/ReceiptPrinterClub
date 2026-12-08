@@ -7,11 +7,53 @@ Versions correspond to feature branches merged into the refactor lineage.
 
 ---
 
-## [4.1.1] - 2026-12-08 — `fix/ios-send-scroll`
+## [4.2.0] - 2026-12-08 — `feat/docker-deployment`
+
+### Added
+
+- **Network printers without a print queue** — set `PRINTER_HOST` (and `PRINTER_PORT`, default 9100) in the client's `.env` and receipts go straight to the printer's raw port. It works natively on any OS and in Docker, including Docker Desktop on Windows and macOS, with no USB passthrough or Windows queue settings. Precedence is `PRINTER_DEVICE` > `PRINTER_HOST` > `PRINTER_NAME`, and the client warns at startup about settings that conflict or are ignored.
+- **Messages wait for a printer that's off** — when the printer is unreachable (switched off, unplugged, connection refused or no answer), the client hands the message, and the rest of its batch, back to the server and tries again: after 10 s at first, backing off to once a minute. They print once it's back. Nothing is retried once bytes may have reached the printer, so a receipt is never printed twice. This covers `PRINTER_HOST` and a missing `PRINTER_DEVICE`; the Windows spooler and CUPS keep queuing as before.
+- **`PATCH /api/messages/:id` accepts `"pending"`** to hand back a message that's `"printing"` (409 otherwise), so the next poll delivers it again.
+- **Docker client: Scenario C** in `client/docker-compose.example.yml` for network printers. USB passthrough is now a block to uncomment. The example also gets `init`, a stop grace period and rotated logs, and the client image a healthcheck (healthy while it's polling the server). Your `client/docker-compose.yml` and `docker-compose.override.yml` are gitignored.
+- **`scripts/deploy.ps1`** (Windows host) — one command to update the server and the Docker print client:
+  - checks it's on `main` with no local changes, then `git pull --ff-only`;
+  - keeps the running image as `:previous` and builds while the old version keeps serving;
+  - takes an integrity-checked database snapshot, then switches over once the new version is healthy, checking the public `/health` too;
+  - refuses to start the Docker client while a native one is running.
+  - `-Rollback` returns to `:previous` in one step.
+- **`scripts/promote.ps1`** — publishes a release that has run well on the server: tags the commit the running image was built from (`vX.Y.Z`) and fast-forwards the new **`stable`** branch to it. Members' clients follow `stable` from now on. It asks before pushing, and `-WhatIf` shows what it would do. `docs/docker-setup.md` explains how to move a 3.x Docker client (e.g. from the `damon-linux-deployment` branch) over to it.
+- **`server/scripts/backup-db.js`** — an online, integrity-checked snapshot of the live database (used by `deploy.ps1`).
 
 ### Fixed
 
-- **Send page crept upward on iPhone** — typing in the message box scrolled the page a little with every keystroke in iOS Safari. The box now measures its text without shrinking itself, resizes once per change instead of three times, and no longer sits a border's width shorter than its text. It also resizes straight away when Wrap or the Text / ASCII Art tab changes, instead of on the next keystroke.
+- **Messages stuck on "printing" after a server restart.** If the client's "printed" report failed (for example while the server restarted for an update), it reported "failed" instead, which failed too, and the message showed "printing" forever. Reports are now retried, then kept and sent once the server is back, and a printed message is only ever reported "printed". Needs print client 4.2.0.
+- **Stopping the client mid-batch** left the rest of the batch on "printing". It now finishes the receipt it's printing, hands the rest back, and sends any waiting reports before exiting.
+- **Server stops took 10 s and ended in a kill**: node ran as PID 1 and ignored SIGTERM. The server now shuts down cleanly (HTTP, SMTP, feed poller, database) in about 2 s, and compose runs it under `init`.
+- **`/health` said "ok" when the data volume wasn't writable**, the `SQLITE_READONLY` case from upgrades before 4.0.1. It now answers 503, and the reason goes to the server log only. It also reports the version, and healthcheck requests are no longer logged.
+- **`docs/going-public.md`** said to uncomment `cloudflared`, which is already on. **`docs/printer-setup.md`** said `PRINTER_DEVICE` takes an IP address; that's `PRINTER_HOST`.
+
+### Changed
+
+- **The server image is self-contained**:
+  - The web UI is built inside it in its own stage, so the host no longer needs Node.js and nothing is bind-mounted from `server/public`. An image is now a complete release, and rolling back is a re-tag.
+  - The build context is the repository root, limited by a new allowlist `.dockerignore`.
+  - Build tools stay out of the final image, which drops from 824 MB to 312 MB.
+  - The `printbridge` user is pinned to uid 100 / gid 101, the existing volume's owner.
+  - Images carry the version and commit as labels.
+- **Node.js 24** for the server, client and dev images (Node 20 reached end-of-life in April 2026), with `better-sqlite3` 12.
+- **`docker-compose.yml`**:
+  - `init`, a stop grace period, a healthcheck and rotated container logs;
+  - `cloudflared` pinned to `2026.10.0` instead of `latest`;
+  - updating is `git pull --ff-only` then `docker compose up -d --build --wait`.
+  - The dev and local stacks build the same image.
+- **`node-windows`** is an optional dependency of the client (only the Windows service installer uses it).
+- **README**:
+  - *Updating* covers the server, `deploy.ps1` and the print clients;
+  - client env vars and the print-client endpoints are documented;
+  - the Windows setup no longer asks for `Set-ExecutionPolicy` (the client already starts PowerShell with `-ExecutionPolicy Bypass`).
+- **CONTRIBUTING.md** adds the release flow (merge, deploy, promote).
+
+---
 
 ## [4.1.0] - 2026-11-17 — `feat/separate-image-cut`
 

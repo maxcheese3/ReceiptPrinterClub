@@ -1,18 +1,44 @@
+# Production stack: the PrintBridge server and a Cloudflare Tunnel.
+#
+#   docker compose up -d --build --wait      first start, and every update
+#
+# The server image is self-contained (the web UI is built inside it), so an
+# update is `git pull` plus the command above. On a Windows host you can use
+# scripts/deploy.ps1 instead: it also snapshots the database and keeps the
+# previous image for a one-command rollback.
+#
+# Print clients are NOT part of this stack. Each runs from client/ with its
+# own compose file (see client/docker-compose.example.yml).
+
+# Rotate container logs (the default json-file driver never deletes them).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
 
   # ── PrintBridge API + Web UI ────────────────────────────────────────────────
   server:
     build:
-      context: ./server
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: server/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_SHA: ${GIT_SHA:-unknown}
     container_name: printbridge-server
     restart: unless-stopped
+    # Small init as PID 1: forwards SIGTERM to node and reaps children, so
+    # `docker compose stop` shuts down cleanly in a second or two.
+    init: true
+    stop_grace_period: 15s
+    logging: *logging
     expose:
       - "3000"
       - "2525"
     volumes:
       - printbridge-data:/app/data
-      - ./server/public:/app/public
     environment:
       - NODE_ENV=production
       - PORT=3000
@@ -57,11 +83,14 @@ services:
   # 1. Create tunnel at https://one.dash.cloudflare.com → Zero Trust → Networks → Tunnels
   # 2. Set public hostname: service = http://server:3000
   # 3. Paste tunnel token into .env as CLOUDFLARE_TUNNEL_TOKEN=...
+  # Pinned so an update never changes the tunnel by surprise. To upgrade, change
+  # the tag (https://github.com/cloudflare/cloudflared/releases) and redeploy.
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.10.0
     container_name: printbridge-cloudflared
     restart: unless-stopped
     command: tunnel --no-autoupdate run
+    logging: *logging
     environment:
       - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
     networks:

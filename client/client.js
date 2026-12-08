@@ -99,8 +99,69 @@ async function pollMessages() {
   }
   return data.messages || [];
 }
-async function reportStatus(id, status, error = null) {
-  await http.patch(`/api/messages/${id}`, { status, error });
+// ── Status reports ────────────────────────────────────────────────────────────
+// A report that can't reach the server (it's restarting for an update, or the
+// network dropped) is retried briefly, then parked here and sent before the
+// next poll. A message that printed is only ever reported "printed": the old
+// client reported "failed" when the "printed" report failed, and the server
+// kept showing it as printing forever.
+const pendingReports = new Map(); // message id → { status, error }
+const REPORT_RETRY_MS = [500, 1000, 2000, 4000];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function httpError(err) {
+  return err.response ? `server ${err.response.status}` : err.code || err.message;
+}
+// Worth retrying: no answer at all, a server error, or rate limiting.
+function isTransient(err) {
+  if (!err.response) return true;
+  const s = err.response.status;
+  return s >= 500 || s === 429;
+}
+
+async function report(id, status, error = null) {
+  // Server already unreachable this round — queue behind the others.
+  if (pendingReports.size > 0) { pendingReports.set(id, { status, error }); return; }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await http.patch(`/api/messages/${id}`, { status, error });
+      return;
+    } catch (err) {
+      if (!isTransient(err)) {
+        log.warn(`  Server didn't accept "${status}" for ${id}: ${httpError(err)}`);
+        return;
+      }
+      if (attempt >= REPORT_RETRY_MS.length) {
+        pendingReports.set(id, { status, error });
+        log.warn(`  Couldn't report "${status}" for ${id} (${httpError(err)}), will retry before the next poll.`);
+        return;
+      }
+      await sleep(REPORT_RETRY_MS[attempt]);
+    }
+  }
+}
+
+// Sends parked reports, oldest first. False if the server is still unreachable.
+async function flushReports() {
+  for (const [id, { status, error }] of pendingReports) {
+    try {
+      await http.patch(`/api/messages/${id}`, { status, error });
+      log.info(`  Reported "${status}" for ${id} (delayed).`);
+    } catch (err) {
+      if (isTransient(err)) return false;
+      log.warn(`  Server didn't accept "${status}" for ${id}: ${httpError(err)}`);
+    }
+    pendingReports.delete(id);
+  }
+  return true;
+}
+
+// Gives messages back unprinted, so the server delivers them again later.
+async function handBack(messages, why) {
+  if (messages.length === 0) return;
+  log.info(`  Handing ${messages.length} message(s) back to the server (${why}), they'll print later.`);
+  for (const m of messages) await report(m.id, "pending");
 }
 async function downloadBuffer(filename) {
   const res = await axios.get(`${SERVER_URL}/uploads/${filename}`, {
@@ -167,6 +228,9 @@ async function printModel(model) {
 }
 
 // ── Process one message ───────────────────────────────────────────────────────
+// Returns "printed", "failed", or "retry" (nothing was printed and it can be
+// tried again later: the printer is unreachable, or the image couldn't be
+// fetched from a server that's briefly down).
 async function processMessage(message) {
   log.info(`Processing message ${message.id} (source: ${message.source})`);
 
@@ -174,9 +238,23 @@ async function processMessage(message) {
   const isApi = message.source === "api" || message.source === "email";
   const wrap  = isApi || message.word_wrap !== 0;
 
+  let imageBuffer = null;
+  if (message.image_path) {
+    try {
+      imageBuffer = await downloadBuffer(message.image_path);
+    } catch (err) {
+      if (isTransient(err)) {
+        log.warn(`  Couldn't download the image (${httpError(err)}).`);
+        return "retry";
+      }
+      log.error(`  ✗ Failed: image download ${httpError(err)}`);
+      await report(message.id, "failed", `Image download failed: ${httpError(err)}`);
+      return "failed";
+    }
+  }
+
+  let printedJobs = 0;
   try {
-    let imageBuffer = null;
-    if (message.image_path) imageBuffer = await downloadBuffer(message.image_path);
     // Archive before printing so we have a copy even if print fails
     await archiveMessage(message, imageBuffer);
 
@@ -186,28 +264,77 @@ async function processMessage(message) {
       : layout.buildJobs(message, {
           widthDots: printer.widthDots, emojiMode: emojiMode(), wrap, imageBuffer, imageCut: printer.imageCut,
         });
-    for (const model of jobs) await printModel(model);
-
-    await reportStatus(message.id, "printed");
-    log.info(`  ✓ Message ${message.id} printed`);
+    for (const model of jobs) { await printModel(model); printedJobs++; }
   } catch (err) {
+    // Retry only if nothing of this message reached the paper yet.
+    if (err.retryable && printedJobs === 0) {
+      log.warn(`  ${err.message}`);
+      return "retry";
+    }
     log.error("  ✗ Failed:", err.message);
-    await reportStatus(message.id, "failed", err.message).catch(() => {});
+    await report(message.id, "failed", err.message);
+    return "failed";
   }
+
+  log.info(`  ✓ Message ${message.id} printed`);
+  await report(message.id, "printed");
+  return "printed";
+}
+
+// ── Health heartbeat ──────────────────────────────────────────────────────────
+// Touched whenever the loop is alive and the server answers. The Docker
+// healthcheck reports "unhealthy" when it's more than a couple of minutes old.
+const HEARTBEAT = path.join(TEMP_DIR, "heartbeat");
+function heartbeat() {
+  try { fs.writeFileSync(HEARTBEAT, new Date().toISOString()); } catch {}
+}
+
+// ── Printer back-off ──────────────────────────────────────────────────────────
+// While the printer is unreachable, its messages go back to the server and
+// polling pauses for a while, so they aren't fetched and handed back every
+// few seconds. (The website shows the printer offline meanwhile, which is
+// true for anyone sending to it.) Any successful print resets this.
+const BACKOFF_MS = [10_000, 20_000, 40_000, 60_000];
+let backoffStep = -1;
+let nextPollAt  = 0;
+function backOff() {
+  backoffStep = Math.min(backoffStep + 1, BACKOFF_MS.length - 1);
+  nextPollAt  = Date.now() + BACKOFF_MS[backoffStep];
+  log.warn(`  Trying again in ${BACKOFF_MS[backoffStep] / 1000} s.`);
+}
+function printerOk() {
+  if (backoffStep >= 0) log.info("Printer is reachable again.");
+  backoffStep = -1;
+  nextPollAt  = 0;
 }
 
 // ── Poll loop ─────────────────────────────────────────────────────────────────
-let running = false;
+let running  = false;
+let stopping = false;
 async function poll() {
-  if (running) return;
+  if (running || stopping) return;
+  if (Date.now() < nextPollAt) { heartbeat(); return; }
   running = true;
   try {
+    if (!(await flushReports())) {
+      log.warn(`Server still unreachable, ${pendingReports.size} status report(s) waiting.`);
+      return;
+    }
     const messages = await pollMessages();
-    if (messages.length > 0) {
-      log.info(`Received ${messages.length} new message(s)`);
-      for (const msg of messages) await processMessage(msg);
-    } else {
-      log.debug("No pending messages");
+    heartbeat();
+    if (messages.length === 0) { log.debug("No pending messages"); return; }
+
+    log.info(`Received ${messages.length} new message(s)`);
+    for (let i = 0; i < messages.length; i++) {
+      if (stopping) { await handBack(messages.slice(i), "client shutting down"); break; }
+      const outcome = await processMessage(messages[i]);
+      heartbeat();
+      if (outcome === "retry") {
+        await handBack(messages.slice(i), "not printed yet");
+        backOff();
+        break;
+      }
+      if (outcome === "printed") printerOk();
     }
   } catch (err) {
     if (err.response) log.warn(`Server error ${err.response.status}: ${JSON.stringify(err.response.data)}`);
@@ -252,6 +379,33 @@ log.info(`  Archive:       ${ARCHIVE_ENABLED ? ARCHIVE_DIR : "disabled"}`);
 for (const [name, replacement] of Object.entries(RETIRED_VARS)) {
   if (process.env[name] !== undefined) log.warn(`  Ignoring ${name} — ${replacement}.`);
 }
+for (const warning of output.configWarnings()) log.warn(`  ${warning}`);
+
+process.on("unhandledRejection", (err) => log.error("Unhandled promise rejection:", (err && err.stack) || err));
+process.on("uncaughtException",  (err) => {
+  log.error("Uncaught exception, exiting:", (err && err.stack) || err);
+  process.exit(1);
+});
+
+// ── Shutdown ──────────────────────────────────────────────────────────────────
+// `docker compose stop`, a service stop, or Ctrl+C: finish the message being
+// printed, hand the rest of the batch back to the server, send any waiting
+// status reports, then exit. Capped at 20 s (Docker waits 30 s by default in
+// the example compose file before killing).
+async function shutdown(signal, interval) {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(interval);
+  log.info(`${signal} received, finishing up…`);
+  setTimeout(() => { log.warn("Shutdown took over 20 s, exiting anyway."); process.exit(1); }, 20_000).unref();
+  while (running) await sleep(100);
+  await flushReports().catch(() => {});
+  if (pendingReports.size > 0) {
+    log.warn(`${pendingReports.size} status report(s) couldn't be sent; the website will show those messages as printing.`);
+  }
+  log.info("Shutting down.");
+  process.exit(0);
+}
 
 if (process.argv.includes("--test-page")) {
   printTestPageAndExit();
@@ -259,6 +413,6 @@ if (process.argv.includes("--test-page")) {
   log.info(`  Poll interval: ${POLL_MS}ms`);
   poll();
   const interval = setInterval(poll, POLL_MS);
-  process.on("SIGINT",  () => { clearInterval(interval); log.info("Shutting down."); process.exit(0); });
-  process.on("SIGTERM", () => { clearInterval(interval); log.info("Shutting down."); process.exit(0); });
+  process.on("SIGINT",  () => shutdown("SIGINT", interval));
+  process.on("SIGTERM", () => shutdown("SIGTERM", interval));
 }

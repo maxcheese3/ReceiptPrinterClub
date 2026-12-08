@@ -15,11 +15,11 @@ Two options. Pick based on your situation.
    ```
    CLOUDFLARE_TUNNEL_TOKEN=paste-token-here
    ```
-5. In `docker-compose.yml`: **comment out** the `caddy` block, **uncomment** the `cloudflared` block
+5. Nothing to change in `docker-compose.yml`: the `cloudflared` service is already on, and the `caddy` block stays commented out
 6. In the Cloudflare dashboard set the tunnel public hostname:
    - Hostname: `print.yourdomain.com`
    - Service: `http://server:3000`
-7. `docker compose up -d`
+7. `docker compose up -d --build --wait`
 
 Done — live at `https://print.yourdomain.com` with automatic HTTPS.
 
