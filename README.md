@@ -506,11 +506,16 @@ Caddy obtains a free TLS cert from Let's Encrypt automatically.
 
 ```
 receiptprinterclub/
+├── AGENTS.md                        # Rules for AI coding agents (OpenCode, Claude Code via CLAUDE.md)
+├── CLAUDE.md                        # Imports AGENTS.md for Claude Code
+├── CONTRIBUTING.md                  # Development workflow, versioning, releasing
+├── CHANGELOG.md
 ├── .env.example
 ├── .dockerignore                    # Build context allowlist for server/Dockerfile
 ├── docker-compose.yml               # Production: server + Cloudflare Tunnel
 ├── docker-compose.dev.yml           # Dev stacks (make start / start-local)
 ├── docker-compose.local.yml
+├── Makefile                         # Shortcuts for the dev stacks (optional)
 ├── Caddyfile
 ├── scripts/
 │   ├── deploy.ps1                   # Windows host: deploy / roll back server + Docker client
@@ -581,6 +586,16 @@ receiptprinterclub/
     ├── .env.example
     └── package.json
 ```
+
+---
+
+## Contributing
+
+Work happens on a branch in its own git worktree, merges into `main`, is
+deployed to the main server, and reaches members' print clients when it's
+promoted to `stable`. [CONTRIBUTING.md](CONTRIBUTING.md) has the full
+workflow, the dev stacks, versioning and releasing. AI coding agents follow
+[AGENTS.md](AGENTS.md), the same rules in short form.
 
 ---
 
