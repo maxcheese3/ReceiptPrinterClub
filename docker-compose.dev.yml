@@ -1,3 +1,15 @@
+# Dev stack: the server plus the Vite dev server with hot reload.
+#
+#   docker compose -f docker-compose.dev.yml up -d      (or: make start)
+#
+# UI at http://localhost:8008, API at http://localhost:3000.
+# To point the UI at a remote server instead of the local one, set
+# VITE_API_TARGET (in .env or the shell), e.g. https://print.example.com.
+
+# Its own project name, so it never shares the production project
+# ("receiptprinterclub") when run from the repository root.
+name: receiptprinterclub-dev
+
 services:
 
   # ── PrintBridge API server ─────────────────────────────────────────────────────
@@ -9,9 +21,9 @@ services:
       dockerfile: server/Dockerfile
     container_name: printbridge-server-dev
     init: true
-    expose:
-      - "3000"
-      - "2525"
+    ports:
+      - "3000:3000"
+      - "2525:2525"
     volumes:
       - printbridge-data-dev:/app/data
     environment:
@@ -20,8 +32,9 @@ services:
       - SMTP_PORT=2525
       - DATA_DIR=/app/data
       - UPLOAD_DIR=/app/data/uploads
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-devpassword}
-      - ADMIN_TOKEN_SECRET=${ADMIN_TOKEN_SECRET:-devsecret}
+      # LOCAL_ names, so the real ADMIN_PASSWORD in .env is never used here.
+      - ADMIN_PASSWORD=${LOCAL_ADMIN_PASSWORD:-localpassword}
+      - ADMIN_TOKEN_SECRET=${LOCAL_ADMIN_TOKEN_SECRET:-localdevsecret}
       - TRUST_PROXY=0
     networks:
       - dev-internal
@@ -38,8 +51,8 @@ services:
       - ./frontend:/app
       - frontend-node-modules:/app/node_modules
     environment:
-      # Override with VITE_API_TARGET=https://your-prod-url in .env or on the CLI
-      # to proxy API calls to a remote server instead of the local server container.
+      # Defaults to the local server above. Set VITE_API_TARGET to proxy
+      # API calls to a remote server instead.
       - VITE_API_TARGET=${VITE_API_TARGET:-http://server:3000}
     networks:
       - dev-internal

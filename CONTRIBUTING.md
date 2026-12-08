@@ -33,78 +33,38 @@ clean `main`: it's only for merging and deploying, never for editing.
 
 ## Quick Start
 
-Two modes are available depending on what you need to test against.
-
-### Frontend against production
-
-Runs the Vite dev server and proxies API calls to the production server defined in `.env`.
+The dev stack ([docker-compose.dev.yml](docker-compose.dev.yml)) runs a local
+server and the Vite dev server with hot reload:
 
 ```bash
-cp .env.example .env   # set VITE_API_TARGET=https://your-prod-server
 make start
 ```
 
-### Frontend against a local server
+- UI: **http://localhost:8008**
+- API: **http://localhost:3000** (SMTP on 2525)
+- Admin password: `localpassword` (set `LOCAL_ADMIN_PASSWORD` in `.env` to change it)
 
-Runs the full stack locally. `VITE_API_TARGET` is hardcoded to the local server — `.env` is ignored for that variable.
+It runs as its own Compose project, `receiptprinterclub-dev`, so it never
+touches a production stack on the same machine.
 
-```bash
-make start-local
-```
-
-The admin password defaults to `localpassword`. Override it by setting `LOCAL_ADMIN_PASSWORD` in `.env`.
-
-The frontend is available at **http://localhost:8008** with hot-reload enabled.
-The local server API is directly accessible at **http://localhost:3000**.
-
-No `make` (e.g. on Windows)? Each target is a `docker compose` command:
-`make start` is `docker compose -f docker-compose.dev.yml up -d`,
-`make start-local` is `docker compose -f docker-compose.local.yml up -d`, and
-the rest are in the [Makefile](Makefile).
-
----
-
-## Common Commands
-
-### Dev stack (frontend → production API)
-
-| Command | What it does |
-|---------|-------------|
-| `make start` | Start the full dev stack |
-| `make stop` | Stop and remove containers |
-| `make restart` | Stop then start |
-| `make build-frontend` | Rebuild the frontend container image |
-| `make deploy-frontend` | Rebuild and force-recreate the frontend container |
-| `make build-server` | Rebuild the server container image |
-| `make deploy-server` | Rebuild and force-recreate the server container |
-| `make logs` | Tail all container logs |
-| `make logs-frontend` | Tail frontend container logs |
-| `make logs-server` | Tail server container logs |
-
-### Local stack (frontend → local server)
-
-| Command | What it does |
-|---------|-------------|
-| `make start-local` | Start the local full stack |
-| `make stop-local` | Stop and remove local containers |
-| `make restart-local` | Stop then start local stack |
-| `make build-local-server` | Rebuild the local server image |
-| `make deploy-local-server` | Rebuild and force-recreate the local server |
-| `make logs-local` | Tail all local container logs |
-| `make logs-local-frontend` | Tail local frontend logs |
-| `make logs-local-server` | Tail local server logs |
-
----
-
-## Pointing the Dev Stack at a Different Remote Server
-
-To change which remote server the dev stack proxies to, set `VITE_API_TARGET` in `.env`:
+To try the UI against a remote server instead, set `VITE_API_TARGET` in `.env`
+(or the shell), then `make rebuild`:
 
 ```env
 VITE_API_TARGET=https://print.example.com
 ```
 
-Then run `make deploy-frontend` to restart the frontend container with the new target.
+### Commands
+
+No `make` (e.g. on Windows)? Use the `docker compose` command next to it.
+
+| `make` | `docker compose` | What it does |
+|--------|------------------|--------------|
+| `make start` | `docker compose -f docker-compose.dev.yml up -d` | Start the dev stack |
+| `make stop` | `docker compose -f docker-compose.dev.yml down` | Stop and remove the containers |
+| `make restart` | `make stop`, then `make start` | Stop, then start |
+| `make rebuild` | `docker compose -f docker-compose.dev.yml up --build --force-recreate -d` | Rebuild the images and recreate the containers |
+| `make logs` | `docker compose -f docker-compose.dev.yml logs -f` | Tail logs (add `server` or `frontend` for one) |
 
 ---
 
