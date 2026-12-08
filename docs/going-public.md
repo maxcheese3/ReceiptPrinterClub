@@ -37,7 +37,9 @@ Done — live at `https://print.yourdomain.com` with automatic HTTPS.
    ```
    DOMAIN=print.yourdomain.com
    ```
-5. `docker compose up -d`
+5. In `docker-compose.yml`, uncomment the `caddy` service and the `caddy-data`
+   and `caddy-config` volumes at the bottom, and comment out the `cloudflared` service
+6. `docker compose up -d --build --wait`
 
 Caddy fetches a free Let's Encrypt cert automatically on first start.
 

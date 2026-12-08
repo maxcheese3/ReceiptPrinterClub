@@ -61,37 +61,44 @@ export default function SuperAdmin({ onOpenModal }: SuperAdminProps) {
     } catch { /**/ }
   }, [authFetch]);
 
-  const loadMessages = useCallback(async (reset = false) => {
-    const offset = reset ? 0 : msgOffset;
-    const url = `/api/admin/messages?limit=${PAGE_SIZE}&offset=${offset}${filterPrinter ? `&printer_id=${filterPrinter}` : ''}`;
-    try {
-      const res = await authFetch(url);
-      const data = await res.json() as { messages: Message[] };
-      const msgs = data.messages ?? [];
-      if (reset) {
-        setMessages(msgs);
-        setMsgOffset(msgs.length);
-      } else {
-        setMessages((prev) => [...prev, ...msgs]);
-        setMsgOffset((prev) => prev + msgs.length);
-      }
-    } catch { /**/ }
-  }, [authFetch, msgOffset, filterPrinter]);
+  // One page of the message log, for the printer filter in effect.
+  const fetchMessagePage = useCallback(async (offset: number): Promise<Message[]> => {
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    if (filterPrinter) params.set('printer_id', filterPrinter);
+    const res = await authFetch(`/api/admin/messages?${params}`);
+    const data = await res.json() as { messages: Message[] };
+    return data.messages ?? [];
+  }, [authFetch, filterPrinter]);
 
-  // Load dashboard when token becomes available
+  const loadMoreMessages = useCallback(async () => {
+    try {
+      const msgs = await fetchMessagePage(msgOffset);
+      setMessages((prev) => [...prev, ...msgs]);
+      setMsgOffset((prev) => prev + msgs.length);
+    } catch { /**/ }
+  }, [fetchMessagePage, msgOffset]);
+
+  // Load stats and printers once signed in
   useEffect(() => {
     if (!token) return;
     loadStats();
     loadPrinters();
-    loadMessages(true);
-  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [token, loadStats, loadPrinters]);
 
-  // Reload messages when filter changes
+  // Load the first page of messages once signed in, and again when the filter
+  // changes. A response for a filter you've already left is dropped.
   useEffect(() => {
     if (!token) return;
-    setMsgOffset(0);
-    loadMessages(true);
-  }, [filterPrinter]); // eslint-disable-line react-hooks/exhaustive-deps
+    let stale = false;
+    fetchMessagePage(0)
+      .then((msgs) => {
+        if (stale) return;
+        setMessages(msgs);
+        setMsgOffset(msgs.length);
+      })
+      .catch(() => { /**/ });
+    return () => { stale = true; };
+  }, [token, fetchMessagePage]);
 
   async function savePrinter(p: AdminPrinter, updates: Partial<AdminPrinter>) {
     setSavingId(p.id);
@@ -192,7 +199,7 @@ export default function SuperAdmin({ onOpenModal }: SuperAdminProps) {
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
-              <button className="btn btn-outline btn-sm" onClick={() => loadMessages(false)}>Load More</button>
+              <button className="btn btn-outline btn-sm" onClick={loadMoreMessages}>Load More</button>
             </div>
           </div>
           <div className="admin-table-wrap">

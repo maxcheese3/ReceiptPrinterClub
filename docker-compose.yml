@@ -59,7 +59,8 @@ services:
 
   # ── Caddy — HTTPS reverse proxy (Option B: domain + port forwarding) ────────
   # Set DOMAIN=print.yourdomain.com in .env, forward ports 80/443 on router.
-  # Comment this out if using Cloudflare Tunnel instead.
+  # To use it: uncomment this block and the two caddy volumes at the bottom,
+  # and comment out cloudflared below.
   #
   # caddy:
   #   image: caddy:2-alpine
@@ -105,3 +106,6 @@ networks:
 volumes:
   printbridge-data:
     driver: local
+  # Uncomment with the caddy service (Option B):
+  # caddy-data:
+  # caddy-config:

@@ -19,10 +19,14 @@ export function useImageResize() {
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(w * scale);
         canvas.height = Math.round(h * scale);
-        canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+        // No canvas or no blob: upload the original rather than fail.
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(file); return; }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         canvas.toBlob((blob) => {
+          if (!blob) { resolve(file); return; }
           const name = file.name.replace(/\.[^.]+$/, '.jpg');
-          resolve(new File([blob!], name, { type: 'image/jpeg' }));
+          resolve(new File([blob], name, { type: 'image/jpeg' }));
         }, 'image/jpeg', 0.92);
       };
       img.src = url;

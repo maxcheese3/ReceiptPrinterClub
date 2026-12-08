@@ -111,9 +111,14 @@ export default function PrinterMessageHistory() {
     return activeThread ? loadThread(activeThread) : loadThreads();
   }, [view, activeThread, all, received, sent, loadThread, loadThreads]);
 
+  // Load a view when it's opened (and on sign-in). refreshView is a new
+  // function every render, so it's read through a ref (as useAutoRefresh does)
+  // rather than listed as a dependency, which would re-run this on every render.
+  const refreshViewRef = useRef(refreshView);
+  refreshViewRef.current = refreshView;
   useEffect(() => {
-    if (apiKey) refreshView();
-  }, [apiKey, view]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (apiKey) refreshViewRef.current();
+  }, [apiKey, view]);
 
   useAutoRefresh(refreshView, REFRESH_MS, !!apiKey);
 
