@@ -5,7 +5,7 @@
  * whether it goes to /dev/usb/lp0, a CUPS queue, or a Windows printer.
  *
  * One job per receipt: init, emoji definitions, every line, any image, then a
- * single feed + cut. A message is one receipt unless its printer prints images
+ * single cut. A message is one receipt unless its printer prints images
  * on a separate receipt (layout.buildJobs).
  */
 
@@ -26,21 +26,28 @@ const CMD = {
   USER_CHARS_ON:   Buffer.from([ESC, 0x25, 0x01]),
   USER_CHARS_OFF:  Buffer.from([ESC, 0x25, 0x00]),
   LF:              Buffer.from([0x0a]),
-  CUT:             Buffer.from([GS, 0x56, 0x41, 0x00]),  // feed + partial cut
   font:      (f) => Buffer.from([ESC, 0x4d, f === "b" ? 1 : 0]),
   size:      (m) => Buffer.from([GS, 0x21, ((m - 1) << 4) | (m - 1)]),
   spacing:   (n) => Buffer.from([ESC, 0x33, Math.min(255, n)]),
   bold:      (on) => Buffer.from([ESC, 0x45, on ? 1 : 0]),
   underline: (on) => Buffer.from([ESC, 0x2d, on ? 1 : 0]),
   invert:    (on) => Buffer.from([GS, 0x42, on ? 1 : 0]),
-  feed:      (n) => Buffer.from([ESC, 0x64, n]),
   feedDots:  (n) => Buffer.from([ESC, 0x4a, Math.max(0, Math.min(255, n))]),
+  // GS V 65 n: feed the last printed line up to the cutter, plus n dots, then
+  // cut (Epson's Function B, a full cut).
+  cut:       (n) => Buffer.from([GS, 0x56, 0x41, Math.max(0, Math.min(255, n))]),
 };
 
 // Custom character cells, per font: Font A is 12 dots wide, Font B 9. Each
 // emoji spans two cells; see scripts/build-emoji-glyphs.js for the format.
 const CELL_COLUMNS = { a: 12, b: 9 };
 const FIRST_CODE   = 33;
+
+// Paper left under the last line before the cut, in dots (2mm). The cut
+// command feeds to the cutter itself, so no extra feed is needed first; the
+// blank strip at the top of the next receipt is the gap between the print head
+// and the cutter, and is left as it is.
+const CUT_MARGIN_DOTS = 16;
 
 function encodeText(text) {
   return Buffer.from([...text].map((ch) => CP437_BYTE.get(ch) ?? 0x3f));
@@ -205,7 +212,7 @@ async function build(model, { widthDots, brightness = 40, chunkRows = 256 }) {
     }
   }
 
-  out.push(CMD.font("a"), CMD.size(1), CMD.DEFAULT_SPACING, CMD.feed(4), CMD.CUT);
+  out.push(CMD.font("a"), CMD.size(1), CMD.DEFAULT_SPACING, CMD.cut(CUT_MARGIN_DOTS));
   return Buffer.concat(out);
 }
 

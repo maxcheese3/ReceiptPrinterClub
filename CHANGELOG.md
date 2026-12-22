@@ -7,6 +7,12 @@ Versions correspond to feature branches merged into the refactor lineage.
 
 ---
 
+## [4.2.2] - 2026-12-21 — `fix/receipt-margins`
+
+### Fixed
+
+- **Long blank strip under every receipt** — since 4.0 the client fed about 17 mm of blank paper after the closing line before cutting. The cut now lands about 2 mm below the last line. This applies to messages, test pages and image receipts. The blank space at the top of a receipt is unchanged: it's the gap between the print head and the cutter. Needs print client 4.2.2.
+
 ## [4.2.1] - 2026-12-08 — `fix/ios-send-scroll`
 
 ### Fixed
