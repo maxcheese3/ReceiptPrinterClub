@@ -1,0 +1,83 @@
+name: Client (standalone binary)
+
+# Builds the headless single-file client (Node SEA) for every platform on
+# its own runner — a SEA wraps a node binary for that exact target.
+# Each artifact is smoke-tested before upload: --version, plus the parity
+# check (test page + a full message to a local TCP sink, byte-compared
+# against scripts/parity-baseline.json from the plain node client).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/standalone-sea-client]
+    tags: ["v*"]
+    paths:
+      - "client/**"
+      - ".github/workflows/client-sea.yml"
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            runner: windows-latest
+            binary: client/dist/printbridge-client.exe
+            artifact: printbridge-client-windows-x64.exe
+          - label: linux-x64
+            runner: ubuntu-latest
+            binary: client/dist/printbridge-client
+            artifact: printbridge-client-linux-x64
+          - label: linux-arm64
+            runner: ubuntu-24.04-arm
+            binary: client/dist/printbridge-client
+            artifact: printbridge-client-linux-arm64
+          - label: macos-arm64
+            runner: macos-latest
+            binary: client/dist/printbridge-client
+            artifact: printbridge-client-macos-arm64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Build standalone binary
+        working-directory: client
+        run: npm run build:sea
+
+      - name: Smoke test (--version)
+        run: "${{ matrix.binary }} --version"
+
+      - name: Smoke test (printed bytes match the node client)
+        working-directory: client
+        run: node scripts/parity-check.js --sea "$GITHUB_WORKSPACE/${{ matrix.binary }}" --expect scripts/parity-baseline.json
+
+      - name: Stage artifact + checksum
+        env:
+          BINARY: ${{ matrix.binary }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          mkdir -p artifact
+          cp "$BINARY" "artifact/$ARTIFACT"
+          node -e "const c=require('crypto'),f=require('fs');const n=process.env.ARTIFACT;const h=c.createHash('sha256').update(f.readFileSync('artifact/'+n)).digest('hex');f.writeFileSync('artifact/SHA256SUMS.txt',h+'  '+n+'\n');console.log(h, n)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-${{ matrix.label }}
+          path: artifact/
+          if-no-files-found: error

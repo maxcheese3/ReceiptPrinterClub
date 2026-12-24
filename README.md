@@ -92,7 +92,14 @@ them, including Docker Desktop on Windows: set `PRINTER_HOST` to its IP address.
 Some printers, including Star's, need a setting changed before they print:
 see [docs/printer-setup.md](docs/printer-setup.md).
 
-You will need [Node.js](https://nodejs.org/en/download) installed on the machine with the printer.
+**Experimental standalone binary** (no Node/Docker/git on the printer machine):
+download the single-file client for your OS from the *Client (standalone
+binary)* GitHub Action artifacts, put it in its own folder with a `.env`
+next to it (copy `client/.env.example`), and run it — see
+[docs/standalone-client.md](docs/standalone-client.md). If you don't have a
+binary handy, the Node steps below work the same in every other respect.
+
+Otherwise, you will need [Node.js](https://nodejs.org/en/download) installed on the machine with the printer.
 
 Copy the `client/` folder to that machine.
 
@@ -583,7 +590,10 @@ receiptprinterclub/
     ├── layout.js                    # Message → wrapped lines: sizes, formatting, emoji
     ├── escpos.js                    # Lines + images → one ESC/POS job
     ├── output.js                    # Network (TCP 9100) / device / CUPS / Windows spooler; driver fallback
+    ├── runtime.js                   # Run location: dev folder vs standalone exe folder; embedded .ps1 assets
     ├── emoji-glyphs.json            # Pre-rendered emoji bitmaps (Noto Emoji, OFL)
+    ├── scripts/build-sea.js         # Builds the standalone single-file binary (npm run build:sea)
+    ├── scripts/parity-check.js      # Byte-parity check of printed output vs golden hashes (dev/CI)
     ├── scripts/build-emoji-glyphs.js # Regenerates emoji-glyphs.json (dev only)
     ├── scripts/star-memory-switch.js # Sets a Star printer's memory switch (setup only)
     ├── print-raw.ps1                # Windows: raw ESC/POS to the spooler

@@ -31,12 +31,10 @@ const { spawn, execFile } = require("child_process");
 const Jimp         = require("jimp");
 const { colsFor }  = require("./layout");
 const { lineSpacing } = require("./escpos");
+const runtime = require("./runtime");
 
 const IS_WINDOWS = process.platform === "win32";
 const DOTS_PER_INCH = 203;
-
-const PS_RAW   = path.join(__dirname, "print-raw.ps1");
-const PS_TEXT  = path.join(__dirname, "print-text.ps1");
 
 const DEFAULT_PORT = 9100;
 
@@ -213,7 +211,7 @@ async function sendRaw(bytes, { tempDir }) {
     return withTempFile(tempDir, "bin", bytes, (file) => {
       const args = ["-Path", file];
       if (c.printerName) args.push("-PrinterName", c.printerName);
-      return runPowerShell(PS_RAW, args);
+      return runPowerShell(runtime.scriptPath("print-raw.ps1", tempDir), args);
     });
   }
   return withTempFile(tempDir, "bin", bytes, (file) => lp(file, c.printerName, ["-o", "raw"]));
@@ -345,7 +343,7 @@ async function windowsDriver(model, { widthDots, tempDir }) {
         lines.push({ img: file, w: toPt(widthDots), h: toPt(img.getHeight()) });
       }
     }
-    await runPowerShell(PS_TEXT, nameArgs, JSON.stringify({ lines }));
+    await runPowerShell(runtime.scriptPath("print-text.ps1", tempDir), nameArgs, JSON.stringify({ lines }));
   } finally {
     for (const file of files) { try { fs.unlinkSync(file); } catch {} }
   }

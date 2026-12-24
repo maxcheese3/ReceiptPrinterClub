@@ -1,16 +1,46 @@
-const path = require("path");
-// .env next to this file is the client's only config — including when run as a
-// service, whose working directory may be somewhere else.
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+const path   = require("path");
+const fs     = require("fs");
+const os     = require("os");
+const util   = require("util");
+const runtime = require("./runtime");
+const { version: CLIENT_VERSION } = require("./package.json");
+
+// ── Early CLI: --version and service install/remove need no config ───────────
+const argv = process.argv.slice(2);
+function argValue(name) {
+  const eq = argv.find((a) => a.startsWith(`--${name}=`));
+  if (eq) return eq.slice(name.length + 3);
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : "";
+}
+const CONFIG_ARG   = argValue("config");
+const SERVICE_MODE = argv.includes("--service");
+
+if (argv.includes("--version") || argv.includes("-v")) {
+  console.log(`PrintBridge Client ${CLIENT_VERSION}`);
+  process.exit(0);
+}
+const serviceAction = argv.includes("install-service") || argv.includes("--install-service") ? "install"
+  : argv.includes("--remove-service") || argv.includes("remove-service") ? "remove" : null;
+if (serviceAction) {
+  process.exit(require("./install-service").run(serviceAction, { configArg: CONFIG_ARG }));
+}
+
+// .env next to the executable (or this folder under plain node) is the client's
+// only config — including when run as a service, whose working directory may
+// be somewhere else. --config / PRINTBRIDGE_CLIENT_CONFIG override the path.
+const CONFIG_PATH = runtime.resolveConfigPath(CONFIG_ARG);
+if ((CONFIG_ARG || process.env.PRINTBRIDGE_CLIENT_CONFIG) && !fs.existsSync(CONFIG_PATH)) {
+  console.error(`[FATAL] Config file not found: ${CONFIG_PATH}`);
+  process.exit(1);
+}
+require("dotenv").config({ path: CONFIG_PATH });
 
 const axios = require("axios");
-const fs    = require("fs");
-const os    = require("os");
 
 const layout = require("./layout");
 const escpos = require("./escpos");
 const output = require("./output");
-const { version: CLIENT_VERSION } = require("./package.json");
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const SERVER_URL      = (process.env.SERVER_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -19,7 +49,7 @@ const POLL_MS         = parseInt(process.env.POLL_INTERVAL_MS  || "5000", 10);
 const TEMP_DIR        = process.env.TEMP_DIR || path.join(os.tmpdir(), "printbridge");
 const LOG_LEVEL       = process.env.LOG_LEVEL || "info";
 const ARCHIVE_ENABLED = process.env.ARCHIVE_ENABLED !== "false";
-const ARCHIVE_DIR     = process.env.ARCHIVE_DIR || path.join(__dirname, "archive");
+const ARCHIVE_DIR     = process.env.ARCHIVE_DIR || path.join(runtime.BASE_DIR, "archive");
 const BRIGHTNESS      = parseInt(process.env.PRINT_BRIGHTNESS || "40", 10);
 const CHUNK_ROWS      = parseInt(process.env.PRINT_RASTER_CHUNK_ROWS || "256", 10);
 
@@ -34,17 +64,37 @@ const RETIRED_VARS = {
   PRINT_CUPS_MODE: "use PRINT_MODE=driver for printers that ignore ESC/POS",
 };
 
-if (!API_KEY) { console.error("[FATAL] API_KEY not set in .env"); process.exit(1); }
+if (!API_KEY) { console.error(`[FATAL] API_KEY not set in ${CONFIG_PATH}`); process.exit(1); }
 fs.mkdirSync(TEMP_DIR, { recursive: true });
 
 // ── Logger ────────────────────────────────────────────────────────────────────
+// Console always; under --service also appended to logs/client.log next to
+// the executable (a Windows service has no console to print to). One
+// rotated backup, capped by renaming at ~5 MB.
 const LEVELS = { debug: 0, info: 1, warn: 2, error: 3 };
 const lvl = LEVELS[LOG_LEVEL] !== undefined ? LEVELS[LOG_LEVEL] : 1;
+const LOG_FILE = SERVICE_MODE ? path.join(runtime.BASE_DIR, "logs", "client.log") : null;
+if (LOG_FILE) { try { fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true }); } catch {} }
+function appendLog(line) {
+  if (!LOG_FILE) return;
+  try {
+    if (fs.statSync(LOG_FILE).size > 5_000_000) fs.renameSync(LOG_FILE, LOG_FILE + ".1");
+  } catch {}
+  try { fs.appendFileSync(LOG_FILE, line + "\n"); } catch {}
+}
+function makeLogger(label, fn, level) {
+  return (...a) => {
+    if (lvl > level) return;
+    const line = `${ts()} ${label} ${util.format(...a)}`;
+    fn(line);
+    appendLog(line);
+  };
+}
 const log = {
-  debug: (...a) => lvl <= 0 && console.debug(ts(), "[DEBUG]", ...a),
-  info:  (...a) => lvl <= 1 && console.info (ts(), "[INFO] ", ...a),
-  warn:  (...a) => lvl <= 2 && console.warn (ts(), "[WARN] ", ...a),
-  error: (...a) => lvl <= 3 && console.error(ts(), "[ERROR]", ...a),
+  debug: makeLogger("[DEBUG]", console.debug, 0),
+  info:  makeLogger("[INFO] ", console.info, 1),
+  warn:  makeLogger("[WARN] ", console.warn, 2),
+  error: makeLogger("[ERROR]", console.error, 3),
 };
 function ts() { return new Date().toISOString().replace("T", " ").slice(0, 19); }
 
@@ -372,6 +422,7 @@ async function printTestPageAndExit() {
 }
 
 log.info(`PrintBridge Client ${CLIENT_VERSION} starting…`);
+log.info(`  Config:        ${CONFIG_PATH}${SERVICE_MODE ? " (service)" : ""}${runtime.IS_SEA ? " (standalone)" : ""}`);
 log.info(`  Server:        ${SERVER_URL}`);
 log.info(`  Printer:       ${output.describe()}`);
 log.info(`  Timezone:      ${process.env.TZ || "(unset — using system default; in Docker that's UTC)"}`);

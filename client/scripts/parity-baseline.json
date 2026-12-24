@@ -1,0 +1,17 @@
+{
+  "client": "node client.js",
+  "testPage": {
+    "bytes": 5677,
+    "sha256": "2a9c01a2a6bba3c53c3713241b94d207a15d6674bac9fc9385e4d6b1fd8a32a9"
+  },
+  "message": {
+    "bytes": 32211,
+    "sha256": "d7f57197e3836cb3eb8518be5b62c4019a607f39512917819959dd0e621dbea5",
+    "patches": [
+      {
+        "status": "printed",
+        "error": null
+      }
+    ]
+  }
+}
