@@ -34,6 +34,7 @@ const { lineSpacing } = require("./escpos");
 
 const IS_WINDOWS = process.platform === "win32";
 const DOTS_PER_INCH = 203;
+const DOTS_PER_MM   = 8;    // printhead pitch: 576 dots is exactly 72mm
 
 const PS_RAW   = path.join(__dirname, "print-raw.ps1");
 const PS_TEXT  = path.join(__dirname, "print-text.ps1");
@@ -269,7 +270,8 @@ const NO_CUT = ["-o", "DocCutType=0NoCutDoc"]; // Star driver: don't cut between
 
 async function cupsDriver(model, { widthDots, tempDir }) {
   const c = config();
-  const widthIn = widthDots / DOTS_PER_INCH;
+  // Driver page sizes are whole points, rounded down: 72mm paper is 204pt.
+  const widthIn = Math.floor(widthDots / DOTS_PER_MM / 25.4 * 72) / 72;
   // Star's long receipt media for the paper width; override with PRINT_CUPS_MEDIA.
   const media = c.cupsMedia || (widthDots >= 500 ? "X72MMY2000MM" : "X50D8MMY2000MM");
 
@@ -290,7 +292,9 @@ async function cupsDriver(model, { widthDots, tempDir }) {
     const job = jobs[i];
     const cut = i === jobs.length - 1 ? [] : NO_CUT;
     if (job.type === "text") {
-      const cpi = (colsFor(widthDots, job.size) / widthIn).toFixed(2);
+      // Rounded up: CUPS fits only whole characters, so a cpi even slightly too
+      // low wraps the last character of a full line onto a line of its own.
+      const cpi = (Math.ceil(colsFor(widthDots, job.size) / widthIn * 100) / 100).toFixed(2);
       const lpi = (DOTS_PER_INCH / lineSpacing(job.size, false)).toFixed(2);
       const text = job.lines.map((l) => l.spans.map((s) => spanText(s, false)).join("")).join("\n");
       const options = [...CUPS_PAGE, "-o", `media=${media}`, "-o", `cpi=${cpi}`, "-o", `lpi=${lpi}`, ...cut];

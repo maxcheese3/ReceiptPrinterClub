@@ -7,6 +7,12 @@ Versions correspond to feature branches merged into the refactor lineage.
 
 ---
 
+## [4.2.3] - 2026-12-26 — `fix/cups-line-wrap`
+
+### Fixed
+
+- **Stray `=` under every divider** in driver mode on macOS (`PRINT_MODE=driver`, e.g. the Star TSP100 series) — on 80mm paper, text was set slightly too wide for the driver's page, so the last character of any full-width line wrapped onto a line of its own. Full lines now fit at every text size. Linux shares this code but hasn't been tested. ESC/POS and Windows printing are unchanged. Needs print client 4.2.3.
+
 ## [4.2.2] - 2026-12-21 — `fix/receipt-margins`
 
 ### Fixed
